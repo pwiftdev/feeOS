@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Menu, X } from "lucide-react";
-import { LogoMark } from "@/components/ui";
+import { LogoMark, XLogo } from "@/components/ui";
 import { cn } from "@/lib/format";
 
 const LINKS = [
@@ -117,9 +117,22 @@ export function Nav() {
               </a>
             ))}
           </div>
-          <div className="ml-auto md:ml-0 flex items-center gap-1.5">
+          <div className="ml-auto md:ml-0 flex shrink-0 items-center gap-1.5">
+            <a
+              href="https://x.com/use_feeOS"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="feeOS on X (opens in a new tab)"
+              className={cn(
+                "press inline-flex size-[42px] items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-current",
+                light ? "hover:bg-black/5" : "hover:bg-white/10",
+              )}
+            >
+              <XLogo className="size-4" />
+            </a>
             <Link
               href="/app"
+              aria-label="Launch App"
               className={cn(
                 "press group inline-flex items-center gap-1 h-[42px] pl-4.5 pr-3.5 rounded-full text-[13.5px] font-semibold transition-colors duration-500",
                 light
@@ -127,8 +140,9 @@ export function Nav() {
                   : "bg-white text-[#090B0E] hover:bg-[#FAF9F6] shadow-[0_6px_20px_-6px_rgba(255,255,255,0.35)]",
               )}
             >
-              Launch App
-              <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:translate-x-px group-hover:-translate-y-px" />
+              <span className="max-[360px]:hidden">Launch App</span>
+              <span className="hidden max-[360px]:inline">Launch</span>
+              <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:translate-x-px group-hover:-translate-y-px max-[360px]:hidden" />
             </Link>
             <button
               onClick={() => setOpen((o) => !o)}
