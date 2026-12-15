@@ -11,6 +11,7 @@ export async function prepareUnsignedTransaction(
   payer: PublicKey,
   instructions: TransactionInstruction[],
   minContextSlot: number,
+  requiredSigners: readonly PublicKey[] = [payer],
 ) {
   if (!instructions.length)
     throw new Error("No Solana instructions to prepare");
@@ -26,7 +27,15 @@ export async function prepareUnsignedTransaction(
       instructions,
     }).compileToV0Message(),
   );
-  if (transaction.message.header.numRequiredSignatures !== 1)
+  const actualSigners = transaction.message.staticAccountKeys.slice(
+    0,
+    transaction.message.header.numRequiredSignatures,
+  );
+  const expectedSigners = new Set(requiredSigners.map((key) => key.toBase58()));
+  if (
+    actualSigners.length !== expectedSigners.size ||
+    actualSigners.some((key) => !expectedSigners.has(key.toBase58()))
+  )
     throw new Error("Unsigned plan requires an unexpected signer");
   let bytes: Uint8Array;
   try {

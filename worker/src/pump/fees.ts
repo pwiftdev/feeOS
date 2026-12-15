@@ -5,19 +5,9 @@ import {
   PublicKey,
 } from "@solana/web3.js";
 import { prepareUnsignedTransaction } from "../solana/unsigned-transaction.ts";
-import {
-  inspectPumpProject,
-  requireProjectWallet,
-  type PumpProject,
-} from "./project.ts";
-
-function assetForPlan(quote: PumpProject["quote"]) {
-  return {
-    mint: quote.mint.toBase58(),
-    tokenProgram: quote.tokenProgram.toBase58(),
-    decimals: quote.decimals,
-  };
-}
+import { inspectPumpProject, requireProjectWallet } from "./project.ts";
+import { describePumpAsset } from "./preflight.ts";
+import { feeSetupState } from "./setup-state.ts";
 
 export async function planPumpFeeSetup(
   connection: Connection,
@@ -25,35 +15,32 @@ export async function planPumpFeeSetup(
   creator: PublicKey,
   wallet: PublicKey,
   step: "create" | "lock",
+  minContextSlot = 0,
 ) {
   if (!PublicKey.isOnCurve(wallet.toBytes()) || wallet.equals(mint))
     throw new Error("Invalid project revenue wallet");
-  const project = await inspectPumpProject(connection, mint);
-  if (project.phase === "migrating")
-    throw new Error("Wait for the PumpSwap pool to finish migrating");
+  const project = await inspectPumpProject(connection, mint, minContextSlot);
+  const setup = feeSetupState(project);
+  if (setup.status === "canonical_pool_missing")
+    throw new Error(
+      "The completed curve has no verified canonical PumpSwap pool",
+    );
+  if (
+    setup.status !== "setup_available" ||
+    setup.nextStep !== step ||
+    !setup.authority.equals(creator)
+  ) {
+    throw new Error(
+      step === "create"
+        ? "Only the current creator of an unconfigured mint can create the fee share"
+        : "The signing wallet must control an editable fee share",
+    );
+  }
   const { config, bondingCurve, decodedPool, quote } = project;
   const quoteAccounts = {
     quoteMint: quote.mint,
     quoteTokenProgram: quote.tokenProgram,
   };
-  if (step === "create") {
-    if (
-      config ||
-      !bondingCurve.creator.equals(creator) ||
-      (decodedPool && !decodedPool.coinCreator.equals(creator))
-    ) {
-      throw new Error(
-        "Only the current creator of an unconfigured mint can create the fee share",
-      );
-    }
-  } else if (
-    step !== "lock" ||
-    !config ||
-    config.adminRevoked ||
-    !config.admin.equals(creator)
-  ) {
-    throw new Error("The signing wallet must control an editable fee share");
-  }
 
   const instructions = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: 550_000 }),
@@ -108,7 +95,7 @@ export async function planPumpFeeSetup(
     )),
     step,
     irreversible: step === "lock",
-    quote: assetForPlan(quote),
+    quote: describePumpAsset(quote),
     // The creation instruction initially retains the original fee recipient.
     projectWallet: step === "lock" ? wallet.toBase58() : null,
   };
@@ -119,11 +106,31 @@ export async function planPumpFeeClaim(
   mint: PublicKey,
   wallet: PublicKey,
   payer: PublicKey,
+  pinnedQuote?: {
+    mint: string;
+    tokenProgram: string;
+    decimals: number;
+    minContextSlot: number;
+  },
 ) {
-  const project = await inspectPumpProject(connection, mint);
+  const project = await inspectPumpProject(
+    connection,
+    mint,
+    pinnedQuote?.minContextSlot,
+  );
   if (project.phase === "migrating")
-    throw new Error("Wait for the PumpSwap pool to finish migrating");
+    throw new Error(
+      "The completed curve has no verified canonical PumpSwap pool",
+    );
   requireProjectWallet(project, wallet);
+  const quote = describePumpAsset(project.quote);
+  if (
+    pinnedQuote &&
+    (quote.mint !== pinnedQuote.mint ||
+      quote.tokenProgram !== pinnedQuote.tokenProgram ||
+      quote.decimals !== pinnedQuote.decimals)
+  )
+    throw new Error("Pump fee claim quote changed since activation");
   const { instructions, isGraduated } = await new OnlinePumpSdk(
     connection,
   ).buildDistributeCreatorFeesInstructions(mint, {
@@ -142,5 +149,5 @@ export async function planPumpFeeClaim(
     ],
     project.slot,
   );
-  return { ...plan, quote: assetForPlan(project.quote) };
+  return { ...plan, quote };
 }

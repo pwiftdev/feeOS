@@ -412,7 +412,7 @@ export function ConfigPanel(p: ConfigPanelProps) {
           <Section title="Protocol">
             <Field label="Protocol">
               <Select value={d.protocol} onChange={(e) => set({ protocol: e.target.value })}>
-                {(d.moduleType === "add_liquidity" ? ["Meteora", "Raydium"] : ["Kamino", "Marginfi", "Drift"]).map((x) => (
+                {(d.moduleType === "add_liquidity" ? ["Meteora", "Raydium", "PumpSwap"] : ["Kamino", "Marginfi", "Drift"]).map((x) => (
                   <option key={x}>{x}</option>
                 ))}
               </Select>

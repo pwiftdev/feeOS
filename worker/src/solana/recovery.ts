@@ -5,7 +5,7 @@ export interface SignedAttempt<Operation> {
   operation: Operation;
 }
 
-type Settlement<Effect> =
+export type Settlement<Effect> =
   { state: "failed" | "expired" } | { state: "finalized"; effect: Effect };
 
 // A durable journal scoped to one spending lane. Writes must atomically check the lease token.
@@ -45,6 +45,53 @@ export interface TransactionChain<
   ): Promise<{ receipt?: FinalizedReceipt; expired?: boolean } | null>;
 }
 
+export async function reconcileTransactionAttempt<
+  Operation,
+  FinalizedReceipt extends Receipt,
+  Effect,
+>(
+  attempt: SignedAttempt<Operation>,
+  chain: Pick<
+    TransactionChain<never, Operation, FinalizedReceipt>,
+    "lookup" | "finalizedHeight" | "expirationProof"
+  >,
+  handlers: {
+    note: (message: string) => Promise<void>;
+    settle: (settlement: Settlement<Effect>) => Promise<void>;
+    verifyEffect: (receipt: FinalizedReceipt, operation: Operation) => Effect;
+    broadcast?: () => Promise<void>;
+  },
+) {
+  const { note, settle, verifyEffect, broadcast } = handlers;
+  async function finalize(receipt: FinalizedReceipt) {
+    if (receipt.failed) return settle({ state: "failed" });
+    let effect: Effect;
+    try {
+      effect = verifyEffect(receipt, attempt.operation);
+    } catch {
+      return note("The finalized receipt could not be reconciled");
+    }
+    return settle({ state: "finalized", effect });
+  }
+
+  const observed = await chain.lookup(attempt.signature);
+  if (observed.receipt) return finalize(observed.receipt);
+  if (observed.status === "finalized")
+    return note("Waiting for finalized transaction details");
+  if ((await chain.finalizedHeight()) <= attempt.lastValidBlockHeight) {
+    if (!observed.status) await broadcast?.();
+    return;
+  }
+  if (observed.status)
+    return note(
+      "Waiting for the observed transaction to finalize or leave the fork",
+    );
+  const proof = await chain.expirationProof(attempt);
+  if (proof?.receipt) return finalize(proof.receipt);
+  if (proof?.expired) return settle({ state: "expired" });
+  await note("Spending paused until an independent RPC can verify expiry");
+}
+
 export function transactionRecovery<
   Build,
   Operation,
@@ -63,20 +110,6 @@ export function transactionRecovery<
     settlement: Settlement<Effect>,
   ) => journal.settle(lease, attempt.signature, settlement);
 
-  async function finalize(
-    attempt: SignedAttempt<Operation>,
-    receipt: FinalizedReceipt,
-  ) {
-    if (receipt.failed) return settle(attempt, { state: "failed" });
-    let effect: Effect;
-    try {
-      effect = verifyEffect(receipt, attempt.operation);
-    } catch {
-      return note(attempt, "The finalized receipt could not be reconciled");
-    }
-    return settle(attempt, { state: "finalized", effect });
-  }
-
   async function broadcast(attempt: SignedAttempt<Operation>) {
     await journal.fence(lease);
     try {
@@ -94,26 +127,12 @@ export function transactionRecovery<
     await journal.fence(lease);
     const attempt = await journal.pending();
     if (!attempt) return;
-    const observed = await chain.lookup(attempt.signature);
-    if (observed.receipt) return finalize(attempt, observed.receipt);
-    if (observed.status === "finalized")
-      return note(attempt, "Waiting for finalized transaction details");
-    if ((await chain.finalizedHeight()) <= attempt.lastValidBlockHeight) {
-      if (!observed.status) await broadcast(attempt);
-      return;
-    }
-    if (observed.status)
-      return note(
-        attempt,
-        "Waiting for the observed transaction to finalize or leave the fork",
-      );
-    const proof = await chain.expirationProof(attempt);
-    if (proof?.receipt) return finalize(attempt, proof.receipt);
-    if (proof?.expired) return settle(attempt, { state: "expired" });
-    await note(
-      attempt,
-      "Spending paused until an independent RPC can verify expiry",
-    );
+    return reconcileTransactionAttempt(attempt, chain, {
+      note: (message) => note(attempt, message),
+      settle: (settlement) => settle(attempt, settlement),
+      verifyEffect,
+      broadcast: () => broadcast(attempt),
+    });
   }
 
   async function submit(build: Build) {

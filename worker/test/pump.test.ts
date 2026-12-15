@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+} from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import BN from "bn.js";
+import bs58 from "bs58";
 import {
   bondingCurvePda,
   creatorVaultPda,
@@ -27,6 +39,7 @@ import {
   AccountLayout,
   AccountState,
   type RawAccount,
+  createBurnCheckedInstruction,
   createBurnInstruction,
   createTransferCheckedInstruction,
   getAssociatedTokenAddressSync,
@@ -45,6 +58,18 @@ import {
   type TransactionInstruction,
   type VersionedTransactionResponse,
 } from "@solana/web3.js";
+import {
+  createActivationService,
+  walletRecoveryMessage,
+} from "../src/activation/service.ts";
+import { PostgresActivationStore } from "../src/db/activation.ts";
+import { PostgresFeeLedger } from "../src/db/ledger.ts";
+import { runMigrations } from "../src/db/migrate.ts";
+import { PostgresProjectStore } from "../src/db/projects.ts";
+import { feeOperations } from "../src/operations/fees.ts";
+import { MAINNET_GENESIS_HASH } from "../src/solana/connection.ts";
+import { isolatedDatabase, skipDatabase } from "./support/database.ts";
+import { compileWorkflow } from "../src/workflows/index.ts";
 import { planPumpFeeClaim, planPumpFeeSetup } from "../src/pump/fees.ts";
 import {
   planExistingLpBurn,
@@ -59,11 +84,15 @@ import {
 import {
   readPumpFeeReceipt,
   verifyLiquidityDeposit,
+  verifyPurchase,
 } from "../src/pump/receipts.ts";
 
 const mint = Keypair.generate().publicKey;
 const creator = Keypair.generate().publicKey;
-const wallet = Keypair.generate().publicKey;
+const recoveryKey = generateKeyPairSync("ed25519");
+const wallet = new PublicKey(
+  Buffer.from(recoveryKey.publicKey.export({ format: "jwk" }).x!, "base64url"),
+);
 const sharing = feeSharingConfigPda(mint);
 const zero = new BN(0);
 const usdc = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
@@ -142,6 +171,7 @@ async function pumpFixture(
   options: {
     configured?: boolean;
     locked?: boolean;
+    configVersion?: number;
     complete?: boolean;
     special?: boolean;
     quote?: PublicKey;
@@ -192,7 +222,7 @@ async function pumpFixture(
         "sharingConfig",
         {
           bump: 0,
-          version: 1,
+          version: options.configVersion ?? 2,
           status: { active: {} },
           mint,
           admin: creator,
@@ -254,6 +284,10 @@ test("inspects canonical SOL accounts and verifies exactly one locked project wa
   assert.equal(project.phase, "bonding");
   requireProjectWallet(project, wallet);
   assert.throws(() => requireProjectWallet(project, creator), /revenue wallet/);
+  await assert.rejects(
+    inspectPumpProject(connection, mint, project.stateSlot + 1),
+    /Pump creator snapshot is stale/,
+  );
   accounts.set(
     bondingCurvePda(mint).toBase58(),
     account(TOKEN_PROGRAM_ID, Buffer.alloc(1)),
@@ -261,6 +295,121 @@ test("inspects canonical SOL accounts and verifies exactly one locked project wa
   await assert.rejects(
     inspectPumpProject(connection, mint),
     /verified Pump.fun/,
+  );
+});
+
+test("$FEE CLI previews a finalized custom-quote project and a verified explicit pool", async (t) => {
+  const { accounts } = await pumpFixture({
+    quote: custom,
+    quoteProgram: TOKEN_2022_PROGRAM_ID,
+    graduated: true,
+  });
+  const explicit = poolPda(1, creator, custom, mint);
+  accounts.set(
+    explicit.toBase58(),
+    await poolAccount(1, creator, custom, mint),
+  );
+  function rpcAccount(address: string) {
+    const value = accounts.get(address);
+    return value
+      ? {
+          ...value,
+          owner: value.owner.toBase58(),
+          data: [value.data.toString("base64"), "base64"],
+          rentEpoch: 0,
+        }
+      : null;
+  }
+  const calls: {
+    method: string;
+    commitment?: string;
+    minContextSlot?: number;
+  }[] = [];
+  const rpc = createServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => parts.push(chunk));
+    request.on("end", () => {
+      const { id, method, params } = JSON.parse(
+        Buffer.concat(parts).toString(),
+      );
+      calls.push({ method, ...params?.[1] });
+      const context = { slot: 44 };
+      let result: unknown;
+      if (method === "getGenesisHash") result = MAINNET_GENESIS_HASH;
+      if (method === "getMultipleAccounts")
+        result = { context, value: params[0].map(rpcAccount) };
+      if (method === "getAccountInfo")
+        result = { context, value: rpcAccount(params[0]) };
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    });
+  });
+  rpc.listen(0, "127.0.0.1");
+  await once(rpc, "listening");
+  t.after(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        rpc.close((error) => (error ? reject(error) : resolve()));
+      }),
+  );
+  const listener = rpc.address();
+  assert(listener && typeof listener !== "string");
+  const path = fileURLToPath(
+    new URL("../scripts/fee-strategy.ts", import.meta.url),
+  );
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ["--no-addons", path, "preview", "0.001005"],
+    {
+      timeout: 5000,
+      env: {
+        ...process.env,
+        FEEOS_SOLANA_RPC_URL: `http://127.0.0.1:${listener.port}`,
+        FEEOS_FIRST_PARTY_MINT: mint.toBase58(),
+        FEEOS_FIRST_PARTY_TREASURY: creator.toBase58(),
+        FEEOS_FIRST_PARTY_POOL: explicit.toBase58(),
+      },
+    },
+  );
+  const preview = JSON.parse(stdout);
+  assert.equal(preview.mode, "mainnet_preview");
+  assert.equal(preview.phase, "pumpswap");
+  assert.deepEqual(preview.pool, {
+    status: "verified",
+    address: explicit.toBase58(),
+    verifiedSlot: 44,
+  });
+  assert.equal(preview.allocation.quoteMint, custom.toBase58());
+  assert.equal(
+    preview.allocation.quoteTokenProgram,
+    TOKEN_2022_PROGRAM_ID.toBase58(),
+  );
+  assert.equal(preview.allocation.totalBaseUnits, "1005");
+  assert.equal(preview.allocation.legs.liquidity.quoteBudgetBaseUnits, "603");
+  assert.deepEqual(
+    calls.map(({ method, commitment, minContextSlot }) => ({
+      method,
+      commitment,
+      minContextSlot,
+    })),
+    [
+      {
+        method: "getGenesisHash",
+        commitment: undefined,
+        minContextSlot: undefined,
+      },
+      {
+        method: "getMultipleAccounts",
+        commitment: "finalized",
+        minContextSlot: 0,
+      },
+      {
+        method: "getMultipleAccounts",
+        commitment: "finalized",
+        minContextSlot: 44,
+      },
+      { method: "getAccountInfo", commitment: "finalized", minContextSlot: 44 },
+    ],
   );
 });
 
@@ -347,7 +496,7 @@ test("ineligible programs, locked setups and migrating mints fail before buildin
   );
   await assert.rejects(
     planPumpFeeSetup(migrating.connection, mint, creator, wallet, "create"),
-    /migrating/,
+    /no verified canonical PumpSwap pool/,
   );
   await assert.rejects(
     planPumpFeeSetup(locked.connection, mint, creator, wallet, "lock"),
@@ -479,6 +628,212 @@ test("Fee receipts only credit the registered mint and wallet from the Pump prog
   );
 });
 
+test(
+  "project wallet proof, locked fee route, immutable activation and finalized credit work together",
+  { skip: skipDatabase },
+  async (t) => {
+    const pool = await isolatedDatabase(t);
+    await runMigrations(pool);
+    const projects = new PostgresProjectStore(pool);
+    const activations = new PostgresActivationStore(pool);
+    const ledger = new PostgresFeeLedger(pool);
+    const editable = await pumpFixture({ configured: true });
+    const locked = await pumpFixture({ configured: true, locked: true });
+    const mintAddress = mint.toBase58();
+    const owner = creator.toBase58();
+    const revenueWallet = wallet.toBase58();
+    const graph = {
+      nodes: [
+        {
+          id: "pump",
+          data: {
+            moduleType: "creator_fees",
+            enabled: true,
+            sourcePlatform: "Pump.fun",
+          },
+        },
+        { id: "vault", data: { moduleType: "vault", enabled: true } },
+        {
+          id: "split",
+          data: {
+            moduleType: "split",
+            enabled: true,
+            outputs: [{ id: "wallet", basisPoints: 10_000 }],
+          },
+        },
+        {
+          id: "wallet",
+          data: {
+            moduleType: "wallet",
+            enabled: true,
+            address: Keypair.generate().publicKey.toBase58(),
+          },
+        },
+      ],
+      edges: [
+        { id: "e1", source: "pump", target: "vault" },
+        { id: "e2", source: "vault", target: "split" },
+        { id: "e3", source: "split", sourceHandle: "wallet", target: "wallet" },
+      ],
+    };
+    async function save(expectedVersion: number) {
+      const plan = compileWorkflow(graph, {
+        projectMint: mintAddress,
+        quoteMint: NATIVE_MINT.toBase58(),
+        quoteTokenProgram: TOKEN_PROGRAM_ID.toBase58(),
+        quoteDecimals: 9,
+      });
+      return projects.saveDraft({
+        mint: mintAddress,
+        ownerWallet: owner,
+        expectedVersion,
+        graph,
+        compiledPlan: plan,
+        compiledHash: plan.planHash,
+      });
+    }
+    function service(connection: Connection) {
+      return createActivationService(projects, activations, connection);
+    }
+    await projects.submitApplication({
+      mint: mintAddress,
+      ownerWallet: owner,
+      quoteMint: NATIVE_MINT.toBase58(),
+      quoteTokenProgram: TOKEN_PROGRAM_ID.toBase58(),
+      quoteDecimals: 9,
+      observedSlot: 1,
+    });
+    const message = walletRecoveryMessage(mintAddress, owner, revenueWallet);
+    const proof = bs58.encode(
+      sign(null, Buffer.from(message), recoveryKey.privateKey),
+    );
+    await assert.rejects(
+      service(editable.connection).register(mintAddress, wallet, proof),
+      /project_not_approved/,
+    );
+    await projects.reviewProject({
+      mint: mintAddress,
+      decision: "approved",
+      observedSlot: 1,
+    });
+    await assert.rejects(
+      service(editable.connection).register(mintAddress, wallet, "invalid"),
+      /invalid_revenue_wallet_proof/,
+    );
+    const deployed = service(locked.connection);
+    const preparing = service(editable.connection);
+    assert.deepEqual(await preparing.register(mintAddress, wallet, proof), {
+      revenueWallet,
+    });
+    assert.deepEqual(await preparing.register(mintAddress, wallet, proof), {
+      revenueWallet,
+    });
+    await assert.rejects(
+      preparing.status(mintAddress, revenueWallet),
+      /project_not_found/,
+    );
+    const saved = await save(0);
+    assert.equal(saved.status, "saved");
+    await assert.rejects(
+      preparing.prepare(mintAddress, owner, 1, "lock", owner),
+      /confirm_revenue_wallet/,
+    );
+    editable.accounts.set(
+      revenueWallet,
+      account(TOKEN_PROGRAM_ID, Buffer.alloc(0)),
+    );
+    await assert.rejects(
+      preparing.prepare(mintAddress, owner, 1, "lock", revenueWallet),
+      /invalid_revenue_wallet/,
+    );
+    editable.accounts.delete(revenueWallet);
+    const strategy = createActivationService(
+      projects,
+      activations,
+      locked.connection,
+      mintAddress,
+    );
+    await assert.rejects(
+      strategy.prepare(mintAddress, owner, 1, "lock", revenueWallet),
+      /strategy_activation_unavailable/,
+    );
+    await assert.rejects(
+      strategy.confirm(mintAddress, owner, 1),
+      /strategy_activation_unavailable/,
+    );
+    const lock = await preparing.prepare(
+      mintAddress,
+      owner,
+      1,
+      "lock",
+      revenueWallet,
+    );
+    assert.equal(lock.projectWallet, revenueWallet);
+    assert.equal(lock.irreversible, true);
+    await assert.rejects(
+      preparing.confirm(mintAddress, owner, 1),
+      /fee_route_unverified/,
+    );
+    const [first, retry] = await Promise.all([
+      deployed.confirm(mintAddress, owner, 1),
+      deployed.confirm(mintAddress, owner, 1),
+    ]);
+    assert.deepEqual(first, retry);
+    assert.equal(first.revenueWallet, revenueWallet);
+    assert.equal((await save(1)).status, "saved");
+    await assert.rejects(
+      deployed.confirm(mintAddress, owner, 2),
+      /activation_conflict/,
+    );
+    assert.equal(
+      (await deployed.status(mintAddress, owner)).activation?.draftVersion,
+      1,
+    );
+
+    const ops = feeOperations(locked.connection, projects, activations, ledger);
+    const data = getPumpProgram(locked.connection).coder.types.encode(
+      "distributeCreatorFeesEvent",
+      {
+        timestamp: zero,
+        mint,
+        bondingCurve: bondingCurvePda(mint),
+        sharingConfig: sharing,
+        admin: creator,
+        shareholders: [{ address: wallet, shareBps: 10_000 }],
+        distributed: new BN(417),
+        quoteMint: NATIVE_MINT,
+      },
+    );
+    const signature = bs58.encode(randomBytes(64));
+    const finalized = receipt(
+      [],
+      logs(PUMP_PROGRAM_ID, "DistributeCreatorFeesEvent", data),
+    );
+    finalized.transaction.signatures = [signature];
+    locked.connection.getTransaction = (async (_signature, config) => {
+      assert.equal(config?.commitment, "finalized");
+      return finalized;
+    }) as Connection["getTransaction"];
+    await assert.rejects(
+      ops.credit(mint, bs58.encode(randomBytes(64))),
+      /finalized fee distribution/,
+    );
+    assert.equal((await ops.credit(mint, signature)).status, "recorded");
+    assert.equal((await ops.credit(mint, signature)).status, "existing");
+    const reservation = await ledger.reservePayout({
+      mint: mintAddress,
+      requestId: randomUUID(),
+      minimumBaseUnits: "1",
+      maximumBaseUnits: "500",
+    });
+    assert.equal(reservation.status, "reserved");
+    if (reservation.status !== "reserved")
+      throw new Error("Missing payout reservation");
+    assert.equal(reservation.payout.amountBaseUnits, "417");
+    assert.equal(reservation.payout.draftVersion, 1);
+  },
+);
+
 test("deposit-and-burn receipts must prove both the capped deposit and matching burn", () => {
   const c = new Connection("http://127.0.0.1:8899");
   const data = getPumpAmmProgram(c).coder.types.encode("depositEvent", {
@@ -524,6 +879,96 @@ test("deposit-and-burn receipts must prove both the capped deposit and matching 
         maxQuote: 14n,
       }),
     /journaled limits/,
+  );
+});
+
+test("$FEE buyback receipts must prove the exact capped buy and a matching burn", () => {
+  const c = new Connection("http://127.0.0.1:8899");
+  const coder = getPumpAmmProgram(c).coder;
+  const projectMint = Keypair.generate().publicKey;
+  const projectAccount = getAssociatedTokenAddressSync(
+    projectMint,
+    wallet,
+    false,
+    TOKEN_2022_PROGRAM_ID,
+  );
+  const buy = (fields: Record<string, unknown>) =>
+    logs(
+      PUMP_AMM_PROGRAM_ID,
+      "BuyEvent",
+      coder.types.encode("buyEvent", {
+        ...coder.types.decode("buyEvent", Buffer.alloc(3000)),
+        pool,
+        user: wallet,
+        userBaseTokenAccount: projectAccount,
+        baseAmountOut: new BN(700),
+        userQuoteAmountIn: new BN(990),
+        ...fields,
+      }),
+    );
+  const burn = (amount: bigint, decimals = 6) =>
+    createBurnCheckedInstruction(
+      projectAccount,
+      projectMint,
+      wallet,
+      amount,
+      decimals,
+      [],
+      TOKEN_2022_PROGRAM_ID,
+    );
+  const plan = {
+    kind: "purchase-and-burn",
+    pool: pool.toBase58(),
+    owner: wallet.toBase58(),
+    projectMint: projectMint.toBase58(),
+    projectTokenProgram: TOKEN_2022_PROGRAM_ID.toBase58(),
+    projectAccount: projectAccount.toBase58(),
+    projectDecimals: 6,
+    grossQuoteCapBaseUnits: "1000",
+    netProjectBaseUnits: "700",
+  } as const;
+  assert.deepEqual(verifyPurchase(receipt([burn(700n)], buy({})), plan), {
+    quote: 990n,
+    base: 700n,
+    burned: 700n,
+  });
+  assert.deepEqual(
+    verifyPurchase(receipt([], buy({})), { ...plan, kind: "purchase" }),
+    { quote: 990n, base: 700n, burned: 0n },
+  );
+  // no burn, a short burn, or a burn with the wrong decimals
+  for (const ixs of [[], [burn(699n)], [burn(700n, 9)], [burn(350n), burn(350n)]])
+    assert.throws(() => verifyPurchase(receipt(ixs, buy({})), plan), /Buyback burn/);
+  // a buy over the cap, a different net amount, or into another account
+  for (const fields of [
+    { userQuoteAmountIn: new BN(1001) },
+    { baseAmountOut: new BN(701) },
+    { userBaseTokenAccount: Keypair.generate().publicKey },
+  ])
+    assert.throws(
+      () => verifyPurchase(receipt([burn(700n)], buy(fields)), plan),
+      /journaled amounts/,
+    );
+  // someone else's buy in the same pool is not this leg's receipt
+  assert.throws(
+    () =>
+      verifyPurchase(
+        receipt([burn(700n)], buy({ user: Keypair.generate().publicKey })),
+        plan,
+      ),
+    /one matching PumpSwap buy/,
+  );
+  // a buy event logged by another program is ignored
+  assert.throws(
+    () =>
+      verifyPurchase(
+        receipt(
+          [burn(700n)],
+          logs(PUMP_AMM_PROGRAM_ID, "BuyEvent", Buffer.alloc(0), PUMP_PROGRAM_ID),
+        ),
+        plan,
+      ),
+    /one matching PumpSwap buy/,
   );
 });
 
@@ -799,4 +1244,52 @@ test("explicit custom pool deposits cap inventory using the selected quote token
     PUMP_AMM_PROGRAM_ID.toBase58(),
     TOKEN_2022_PROGRAM_ID.toBase58(),
   ]);
+});
+
+test("preflight and setup planning agree on mint authority, migration and legacy sharing", async () => {
+  const { describePumpProject } = await import("../src/pump/preflight.ts");
+  const direct = await pumpFixture({
+    quote: custom,
+    quoteProgram: TOKEN_2022_PROGRAM_ID,
+  });
+  const directState = await inspectPumpProject(direct.connection, mint);
+  assert.deepEqual(describePumpProject(directState, creator).setup, {
+    status: "setup_available",
+    authority: creator.toBase58(),
+    nextStep: "create",
+    irreversible: false,
+  });
+  assert.equal(
+    describePumpProject(directState, wallet).setup.status,
+    "creator_mismatch",
+  );
+  const editable = await pumpFixture({ configured: true });
+  assert.deepEqual(
+    describePumpProject(
+      await inspectPumpProject(editable.connection, mint),
+      creator,
+    ).setup,
+    {
+      status: "setup_available",
+      authority: creator.toBase58(),
+      nextStep: "lock",
+      irreversible: true,
+    },
+  );
+  const migrating = await pumpFixture({ complete: true });
+  assert.equal(
+    describePumpProject(await inspectPumpProject(migrating.connection, mint))
+      .setup.status,
+    "canonical_pool_missing",
+  );
+  const legacy = await pumpFixture({ configured: true, configVersion: 1 });
+  assert.equal(
+    describePumpProject(await inspectPumpProject(legacy.connection, mint)).setup
+      .status,
+    "sharing_locked",
+  );
+  await assert.rejects(
+    planPumpFeeSetup(legacy.connection, mint, creator, wallet, "lock"),
+    /editable fee share/,
+  );
 });

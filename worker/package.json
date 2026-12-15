@@ -9,20 +9,29 @@
   "scripts": {
     "test": "node --no-addons --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "pump:inspect": "node --no-addons scripts/inspect-pump.ts"
+    "pump:inspect": "node --no-addons scripts/inspect-pump.ts",
+    "start": "node --no-addons src/api/main.ts",
+    "db:migrate": "node --no-addons scripts/migrate.ts",
+    "fees": "node --no-addons scripts/fees.ts",
+    "fees:offline": "node --no-addons scripts/fees-offline.ts",
+    "fees:watch": "node --no-addons scripts/watch-payouts.ts",
+    "fee:strategy": "node --no-addons scripts/fee-strategy.ts"
   },
   "dependencies": {
+    "@noble/curves": "1.9.7",
     "@pump-fun/pump-sdk": "4.3.1",
     "@pump-fun/pump-swap-sdk": "2.2.0",
     "@solana/spl-token": "0.4.15",
     "@solana/web3.js": "1.99.0",
     "bn.js": "5.2.5",
-    "bs58": "6.0.0"
+    "bs58": "6.0.0",
+    "pg": "8.23.1"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
+    "@types/bn.js": "5.2.0",
     "@types/node": "^24.0.0",
-    "@types/bn.js": "5.2.0"
+    "@types/pg": "8.23.1",
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "@coral-xyz/anchor": {

@@ -13,7 +13,9 @@
     "test:worker": "npm --prefix worker test"
   },
   "dependencies": {
+    "@wallet-standard/app": "1.1.1",
     "@xyflow/react": "^13.1.0",
+    "bs58": "6.0.0",
     "clsx": "^2.1.1",
     "framer-motion": "^15.0.2",
     "geist": "^1.10.0",

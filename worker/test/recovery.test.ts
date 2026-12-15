@@ -218,8 +218,8 @@ test("a confirmed signature blocks expired replacement and unrecognized effects 
 
 test("the Solana adapter verifies expiry through both archival providers", async () => {
   const { Connection } = await import("@solana/web3.js");
-  const { MAINNET_GENESIS_HASH, makeSolanaTransactionChain } =
-    await import("../src/solana/chain.ts");
+  const { MAINNET_GENESIS_HASH } = await import("../src/solana/connection.ts");
+  const { makeSolanaTransactionChain } = await import("../src/solana/chain.ts");
   const a = new Connection("https://primary.example");
   const b = new Connection("https://fallback.example");
   for (const connection of [a, b]) {

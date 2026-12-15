@@ -25,16 +25,47 @@ import {
   type PublicKey,
 } from "@solana/web3.js";
 
+type PumpProjectErrorCode =
+  "unverified_mint" | "unsupported_fee_mode" | "invalid_pump_state";
+
+export class PumpProjectError extends Error {
+  readonly code: PumpProjectErrorCode;
+
+  constructor(code: PumpProjectErrorCode, message: string) {
+    super(message);
+    this.name = "PumpProjectError";
+    this.code = code;
+  }
+}
+
+function decodeAccount<T>(decode: () => T): T {
+  try {
+    return decode();
+  } catch {
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Pump or token account could not be decoded",
+    );
+  }
+}
+
 function readMint(mint: PublicKey, info: AccountInfo<Buffer> | null) {
   if (
     !info ||
     (!info.owner.equals(TOKEN_PROGRAM_ID) &&
       !info.owner.equals(TOKEN_2022_PROGRAM_ID))
   ) {
-    throw new Error("Pair requires a verified SPL Token or Token-2022 mint");
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Pair requires a verified SPL Token or Token-2022 mint",
+    );
   }
-  const decoded = unpackMint(mint, info, info.owner);
-  if (!decoded.isInitialized) throw new Error("Pair mint is not initialized");
+  const decoded = decodeAccount(() => unpackMint(mint, info, info.owner));
+  if (!decoded.isInitialized)
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Pair mint is not initialized",
+    );
   return { mint, tokenProgram: info.owner, decimals: decoded.decimals };
 }
 
@@ -48,20 +79,30 @@ export function verifyPumpSwapPool(
     ) ||
     !pool.lpMint.equals(lpMintPda(address))
   ) {
-    throw new Error("Invalid PumpSwap pool or LP mint address");
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Invalid PumpSwap pool or LP mint address",
+    );
   }
   return pool;
 }
 
 function readPool(address: PublicKey, info: AccountInfo<Buffer>) {
   if (!info.owner.equals(PUMP_AMM_PROGRAM_ID))
-    throw new Error("Invalid PumpSwap pool owner");
-  return verifyPumpSwapPool(address, PUMP_AMM_SDK.decodePool(info));
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Invalid PumpSwap pool owner",
+    );
+  return verifyPumpSwapPool(
+    address,
+    decodeAccount(() => PUMP_AMM_SDK.decodePool(info)),
+  );
 }
 
 export async function inspectPumpProject(
   connection: Connection,
   mint: PublicKey,
+  minContextSlot = 0,
 ) {
   const curve = bondingCurvePda(mint);
   const sharing = feeSharingConfigPda(mint);
@@ -70,21 +111,34 @@ export async function inspectPumpProject(
     value: [mintInfo, curveInfo, sharingInfo],
   } = await connection.getMultipleAccountsInfoAndContext(
     [mint, curve, sharing],
-    "finalized",
+    { commitment: "finalized", minContextSlot },
   );
+  if (!Number.isSafeInteger(first.slot) || first.slot < minContextSlot)
+    throw new Error("Pump creator snapshot is stale");
   if (!curveInfo?.owner.equals(PUMP_PROGRAM_ID))
-    throw new Error("Mint is not a verified Pump.fun coin");
+    throw new PumpProjectError(
+      "unverified_mint",
+      "Mint is not a verified Pump.fun coin",
+    );
   const base = readMint(mint, mintInfo);
-  const bondingCurve = PUMP_SDK.decodeBondingCurve(curveInfo);
+  const bondingCurve = decodeAccount(() =>
+    PUMP_SDK.decodeBondingCurve(curveInfo),
+  );
   const quoteMint = normalizeQuoteMint(bondingCurve.quoteMint);
   if (quoteMint.equals(mint))
-    throw new Error("Pump.fun coin has an invalid quote mint");
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Pump.fun coin has an invalid quote mint",
+    );
   if (
     bondingCurve.isHolderReward ||
     bondingCurve.isCashbackCoin ||
     bondingCurve.isMayhemMode
   ) {
-    throw new Error("Only standard Pump.fun creator-fee modes are eligible");
+    throw new PumpProjectError(
+      "unsupported_fee_mode",
+      "Only standard Pump.fun creator-fee modes are eligible",
+    );
   }
   const pool = canonicalPumpPoolPda(mint, quoteMint);
   const native = quoteMint.equals(NATIVE_MINT);
@@ -95,6 +149,8 @@ export async function inspectPumpProject(
     native ? [pool] : [pool, quoteMint],
     { commitment: "finalized", minContextSlot: first.slot },
   );
+  if (!Number.isSafeInteger(context.slot) || context.slot < first.slot)
+    throw new Error("Pump asset snapshot is stale");
   const quote = native
     ? { mint: quoteMint, tokenProgram: TOKEN_PROGRAM_ID, decimals: 9 }
     : readMint(quoteMint, quoteInfo);
@@ -104,18 +160,27 @@ export async function inspectPumpProject(
     (!decodedPool.baseMint.equals(mint) ||
       !decodedPool.quoteMint.equals(quoteMint))
   ) {
-    throw new Error("Invalid canonical PumpSwap pool pair");
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Invalid canonical PumpSwap pool pair",
+    );
   }
   if (sharingInfo && !sharingInfo.owner.equals(PUMP_FEE_PROGRAM_ID))
-    throw new Error("Invalid Pump fee-sharing account owner");
-  const config = sharingInfo ? PUMP_SDK.decodeSharingConfig(sharingInfo) : null;
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "Invalid Pump fee-sharing account owner",
+    );
+  const config = sharingInfo
+    ? decodeAccount(() => PUMP_SDK.decodeSharingConfig(sharingInfo))
+    : null;
   if (
     config &&
     (!config.mint.equals(mint) ||
       !bondingCurve.creator.equals(sharing) ||
       (decodedPool && !decodedPool.coinCreator.equals(sharing)))
   ) {
-    throw new Error(
+    throw new PumpProjectError(
+      "invalid_pump_state",
       "Pump creator fees are not routed to the canonical fee-sharing account",
     );
   }
@@ -134,6 +199,7 @@ export async function inspectPumpProject(
     quote,
     bondingCurve,
     decodedPool,
+    stateSlot: first.slot,
     slot: context.slot,
   } as const;
 }
@@ -147,7 +213,11 @@ export async function inspectPumpSwapPool(
     address,
     { commitment: "finalized", minContextSlot },
   );
-  if (!value) throw new Error("PumpSwap pool does not exist");
+  if (!value)
+    throw new PumpProjectError(
+      "invalid_pump_state",
+      "PumpSwap pool does not exist",
+    );
   return { pool: readPool(address, value), slot: context.slot };
 }
 

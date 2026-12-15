@@ -18,6 +18,7 @@ const eventDiscriminator = (name: string) =>
   createHash("sha256").update(`event:${name}`).digest().subarray(0, 8);
 const distributionEvent = eventDiscriminator("DistributeCreatorFeesEvent");
 const depositEvent = eventDiscriminator("DepositEvent");
+const buyEvent = eventDiscriminator("BuyEvent");
 
 function eventBodies(
   receipt: VersionedTransactionResponse,
@@ -144,4 +145,79 @@ export function verifyLiquidityDeposit(
   if (plan.kind === "deposit-and-burn")
     verifyLpBurn(receipt, { ...plan, amount: lp });
   return { quote, base, lp };
+}
+
+/**
+ * Proves a buyback leg: exactly one PumpSwap buy by the journaled owner into
+ * the journaled project account, for the exact net amount, within the gross
+ * quote cap — and, for purchase-and-burn, one signed BurnChecked of exactly
+ * that amount from the same account in the same transaction.
+ */
+export function verifyPurchase(
+  receipt: VersionedTransactionResponse,
+  plan: {
+    kind: "purchase" | "purchase-and-burn";
+    pool: string;
+    owner: string;
+    projectMint: string;
+    projectTokenProgram: string;
+    projectAccount: string;
+    projectDecimals: number;
+    grossQuoteCapBaseUnits: string;
+    netProjectBaseUnits: string;
+  },
+) {
+  const net = BigInt(plan.netProjectBaseUnits);
+  const cap = BigInt(plan.grossQuoteCapBaseUnits);
+  if (!receipt.meta || receipt.meta.err || net <= 0n || cap <= 0n)
+    throw new Error("Missing successful PumpSwap purchase receipt");
+  const events = eventBodies(receipt, PUMP_AMM_PROGRAM_ID, buyEvent)
+    .map((body) => PUMP_SDK.decodeBuyEventAmm(body))
+    .filter(
+      (event) =>
+        event.pool.toBase58() === plan.pool &&
+        event.user.toBase58() === plan.owner,
+    );
+  if (events.length !== 1)
+    throw new Error("Expected one matching PumpSwap buy receipt");
+  const [event] = events;
+  const base = BigInt(event.baseAmountOut.toString());
+  const quote = BigInt(event.userQuoteAmountIn.toString());
+  if (
+    event.userBaseTokenAccount.toBase58() !== plan.projectAccount ||
+    base !== net ||
+    quote <= 0n ||
+    quote > cap
+  )
+    throw new Error("PumpSwap buy does not match the journaled amounts");
+  let burned = 0n;
+  if (plan.kind === "purchase-and-burn") {
+    const message = receipt.transaction.message;
+    const keys = message.getAccountKeys({
+      accountKeysFromLookups: receipt.meta.loadedAddresses,
+    });
+    const burns = message.compiledInstructions.filter((ix) => {
+      const [account, mint, owner] = ix.accountKeyIndexes;
+      return (
+        keys.get(ix.programIdIndex)?.toBase58() === plan.projectTokenProgram &&
+        ix.accountKeyIndexes.length === 3 &&
+        ix.data.length === 10 &&
+        ix.data[0] === 15 && // BurnChecked
+        keys.get(account)?.toBase58() === plan.projectAccount &&
+        keys.get(mint)?.toBase58() === plan.projectMint &&
+        keys.get(owner)?.toBase58() === plan.owner &&
+        message.isAccountSigner(owner)
+      );
+    });
+    if (
+      burns.length !== 1 ||
+      Buffer.from(burns[0].data).readBigUInt64LE(1) !== net ||
+      burns[0].data[9] !== plan.projectDecimals
+    )
+      throw new Error(
+        "Buyback burn does not match the journaled mint, owner and amount",
+      );
+    burned = net;
+  }
+  return { quote, base, burned };
 }

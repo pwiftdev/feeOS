@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   devIndicators: false,
   poweredByHeader: false,
+  // local pilot runs on 127.0.0.1 so the API cookie is same-site (dev only)
+  allowedDevOrigins: ["127.0.0.1"],
   turbopack: { root: __dirname },
   async headers() {
     return [

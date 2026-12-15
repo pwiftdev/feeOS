@@ -131,6 +131,56 @@ export const TEMPLATES: TemplateDef[] = [
       }),
   },
   {
+    id: "fee-strategy",
+    name: "$FEE creator fee flow",
+    description:
+      "Simulate how $FEE creator fees fund token burns, a USDC treasury, and deeper PumpSwap liquidity.",
+    tags: ["Pump.fun", "PumpSwap"],
+    allocation: [
+      { label: "Buyback & burn", pct: 20 },
+      { label: "USDC treasury", pct: 20 },
+      { label: "Liquidity", pct: 60 },
+    ],
+    build: (r, name) =>
+      buildSplitFlow({
+        name: name ?? "$FEE Creator Fee Flow",
+        sourceLabel: "$FEE Creator Fees",
+        branches: [
+          {
+            label: "Buyback & burn",
+            pct: 20,
+            via: { type: "swap", label: "Buy $FEE", extra: { toToken: "FEE" } },
+            dest: { type: "burn", label: "Burn Bought $FEE" },
+          },
+          {
+            label: "USDC treasury",
+            pct: 20,
+            recipientId: r.treasury,
+            via: {
+              type: "swap",
+              label: "Convert Fees to USDC",
+              extra: { toToken: "USDC" },
+            },
+            dest: {
+              type: "squads",
+              label: "USDC Treasury",
+              extra: { token: "USDC" },
+            },
+          },
+          {
+            label: "Liquidity",
+            pct: 60,
+            recipientId: r.liq,
+            dest: {
+              type: "add_liquidity",
+              label: "Deepen PumpSwap Pool",
+              extra: { protocol: "PumpSwap", pool: "$FEE canonical pool" },
+            },
+          },
+        ],
+      }),
+  },
+  {
     id: "dev-first",
     name: "Development-first treasury",
     description: "Prioritise shipping. Treasury allocation is converted to USDC for stable runway.",

@@ -1,8 +1,7 @@
 import type { Connection, VersionedTransactionResponse } from "@solana/web3.js";
 import type { SignedAttempt, TransactionChain } from "./recovery.ts";
 
-export const MAINNET_GENESIS_HASH =
-  "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+import { MAINNET_GENESIS_HASH } from "./connection.ts";
 
 type FinalizedReceipt = {
   failed: boolean;
