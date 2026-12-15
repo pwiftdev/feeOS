@@ -12,6 +12,7 @@ import {
 } from "./http.ts";
 import type { createPilotService } from "./pilot-service.ts";
 import type { RpcGate } from "./rpc-inspection.ts";
+import type { RouterService } from "../router/service.ts";
 
 type WalletAuth = ReturnType<typeof createWalletAuth>;
 type Pilot = ReturnType<typeof createPilotService>;
@@ -58,6 +59,7 @@ export function createPilotRoutes(
   activation?: ActivationService,
   runActivation: RpcGate = (task) => task(),
   useHerokuRouter = false,
+  router?: RouterService,
 ) {
   const cookies = sessionCookies(new URL(auth.origin).protocol === "https:");
   let authWindow = 0;
@@ -205,7 +207,65 @@ export function createPilotRoutes(
       }
       return;
     }
+    if (router) {
+      const coin = /^\/v1\/coins\/([^/]+)$/.exec(pathname);
+      if (coin) {
+        method(request, response, "GET");
+        const mint = needAddress(coin[1]);
+        const token = cookies.read(request);
+        const viewer = token ? await auth.getSession(token) : null;
+        json(response, 200, await runActivation(() => router.coin(mint, viewer?.wallet)));
+        return;
+      }
+      if (pathname === "/v1/explorer") {
+        method(request, response, "GET");
+        json(response, 200, await router.explorer());
+        return;
+      }
+      const explored = /^\/v1\/explorer\/([^/]+)$/.exec(pathname);
+      if (explored) {
+        method(request, response, "GET");
+        json(response, 200, await router.explorerCoin(needAddress(explored[1]).toBase58()));
+        return;
+      }
+    }
     const { wallet } = await session(request);
+    if (router) {
+      if (pathname === "/v1/flow") {
+        method(request, response, "GET", "PUT");
+        if (request.method === "GET") json(response, 200, await runActivation(() => router.myFlow(wallet)));
+        else {
+          const input = await readJson(request, 8_192);
+          json(response, 200, await runActivation(() => router.saveFlow(wallet, input)));
+        }
+        return;
+      }
+      if (pathname === "/v1/runs") {
+        method(request, response, "GET", "POST");
+        if (request.method === "GET") json(response, 200, await router.myRuns(wallet));
+        else json(response, 201, await runActivation(() => router.prepareRun(wallet)));
+        return;
+      }
+      const run = /^\/v1\/runs\/([0-9a-f-]{36})(?:\/(retry)|\/steps\/([0-7]))?$/.exec(pathname);
+      if (run) {
+        if (run[2]) {
+          method(request, response, "POST");
+          json(response, 200, await runActivation(() => router.retryRun(wallet, run[1])));
+        } else if (run[3] !== undefined) {
+          method(request, response, "POST");
+          const { transaction } = await readJson(request, 4_096);
+          json(
+            response,
+            200,
+            await runActivation(() => router.submitStep(wallet, run[1], Number(run[3]), transaction)),
+          );
+        } else {
+          method(request, response, "GET");
+          json(response, 200, await runActivation(() => router.run(wallet, run[1])));
+        }
+        return;
+      }
+    }
     const activationPath =
       /^\/v1\/projects\/([^/]+)\/activation(?:\/(prepare|confirm))?$/.exec(
         pathname,
@@ -297,7 +357,8 @@ export function createPilotRoutes(
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     const raw = request.url ?? "";
-    if (!/^\/v1\/(?:auth|projects|operator)(?:\/|\?|$)/.test(raw)) return false;
+    if (!/^\/v1\/(?:auth|projects|operator|coins|flow|runs|explorer)(?:\/|\?|$)/.test(raw))
+      return false;
     if (raw.includes("?") || raw.includes("#"))
       throw new ApiError(400, "invalid_query");
     if (

@@ -82,7 +82,7 @@ function HeroContent({ onExplore }: { onExplore: () => void }) {
         className="mt-6 max-w-[550px] text-[clamp(16px,1.35vw,19px)] leading-[1.5] text-white/78 tracking-[-0.01em] text-balance"
       >
         Design where your creator fees go.
-        <br className="max-sm:hidden" /> Automate revenue distribution on Solana.
+        <br className="max-sm:hidden" /> Claim and route them on Solana in one signed run.
       </motion.p>
 
       <motion.div

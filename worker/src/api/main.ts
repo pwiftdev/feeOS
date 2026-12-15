@@ -11,6 +11,7 @@ import { parseAddress } from "./http.ts";
 import { createPilotRoutes } from "./pilot-routes.ts";
 import { createPilotService } from "./pilot-service.ts";
 import { createPreflightServer } from "./server.ts";
+import { createRouterService } from "../router/service.ts";
 
 async function start() {
   const endpoint = process.env.FEEOS_SOLANA_RPC_URL;
@@ -56,6 +57,7 @@ async function start() {
       );
       const requiredMigrations = [
         "001_auth_projects_workflows.sql",
+        "005_fee_router.sql",
         ...(activationEnabled ? ["002_project_activation.sql"] : []),
       ];
       const installed = await pool
@@ -85,6 +87,7 @@ async function start() {
         : null;
     const server = createPreflightServer({
       operatorToken,
+      maxInFlight: 12,
       inspect: (mint, creator) =>
         inspectPumpPreflight(connection, mint, creator),
       pilot: stores
@@ -103,6 +106,7 @@ async function start() {
                 : undefined,
               gate,
               !!process.env.DYNO,
+              pool ? createRouterService(pool, connection) : undefined,
             )
         : undefined,
     });

@@ -4,7 +4,6 @@ import { Nav } from "./Nav";
 import { HeroFlow } from "./HeroFlow";
 import { Features } from "./Features";
 import { Ecosystem, Faq, FinalCta, Footer } from "./Closing";
-import { pilotApiOrigin } from "@/lib/pilot-origin";
 
 export function Landing() {
   return (
@@ -16,17 +15,10 @@ export function Landing() {
         Skip to product
       </a>
       <p className="bg-[#ffe8d9] px-4 py-2.5 text-center text-[13px] leading-5 font-semibold text-[#7a280e]">
-        {pilotApiOrigin() ? (
-          <>
-            The creator pilot is open for Pump.fun coins.{" "}
-            <a href="/pilot" className="underline underline-offset-2 hover:text-[#4d1806]">
-              Apply with your wallet →
-            </a>{" "}
-            <span className="font-medium opacity-80">The app dashboard uses simulated data.</span>
-          </>
-        ) : (
-          "Still in development. dApp is in Demo mode only."
-        )}
+        Live on Solana mainnet: route your Pump.fun creator fees.{" "}
+        <a href="/app" className="underline underline-offset-2 hover:text-[#4d1806]">
+          Launch the app →
+        </a>
       </p>
       <Nav />
       <main>

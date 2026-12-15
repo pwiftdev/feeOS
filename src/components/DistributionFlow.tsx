@@ -132,10 +132,10 @@ export function DistributionFlow({ outputs, vaultLabel = "feeOS Vault", vaultSub
               )}
             </div>
             <div className="mono text-[11.5px] text-muted truncate">
-              {fmt(o.amount, 2)} {o.token} received
+              {o.sub ?? `${fmt(o.amount, 2)} ${o.token} received`}
             </div>
           </div>
-          <div className="mono text-[15px] font-semibold tracking-[-0.02em] text-fg">{fmt(o.pct, 0)}%</div>
+          <div className="mono text-[15px] font-semibold tracking-[-0.02em] text-fg">{fmt(o.pct, o.pct % 1 ? 2 : 0)}%</div>
         </div>
       ))}
     </div>

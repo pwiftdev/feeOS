@@ -1,12 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { pilotApiOrigin } from "./lib/pilot-origin";
+import { apiOrigin } from "./lib/api-origin";
 
 export function proxy(request: NextRequest) {
   const nonce = randomBytes(18).toString("base64");
   const dev = process.env.NODE_ENV === "development";
-  const pilotOrigin =
-    request.nextUrl.pathname === "/pilot" ? pilotApiOrigin() : null;
+  const api = request.nextUrl.pathname === "/" ? null : apiOrigin();
   const policy = [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
@@ -14,7 +13,7 @@ export function proxy(request: NextRequest) {
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    `connect-src 'self'${dev ? " ws: wss:" : ""}${pilotOrigin ? ` ${pilotOrigin}` : ""}`,
+    `connect-src 'self'${dev ? " ws: wss:" : ""}${api ? ` ${api}` : ""}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { Check, ChevronsUpDown, PanelLeft, Plus, LogOut, Wallet } from "lucide-react";
-import { useState } from "react";
+import { PanelLeft, LogOut, Wallet } from "lucide-react";
 import { NAV, NAV_BOTTOM, type NavItem } from "./nav";
-import { useApp, useProject } from "@/store/useApp";
-import { LogoMark, MenuItem, MenuLabel, MenuSep, Popover, StatusDot, TokenAvatar, Tooltip, Modal, Button, Field, Input } from "../ui";
+import { useSession } from "@/components/session/Session";
+import { LogoMark, MenuItem, MenuLabel, Popover, StatusDot, TokenAvatar, Tooltip } from "../ui";
 import { cn, short } from "@/lib/format";
 import { toast } from "@/store/useToast";
 
@@ -45,140 +44,67 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
   );
 }
 
-export function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
-  const { project } = useProject();
-  const projects = useApp((s) => s.projects);
-  const switchProject = useApp((s) => s.switchProject);
-  const createProject = useApp((s) => s.createProject);
-  const [newOpen, setNewOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [ticker, setTicker] = useState("");
-  const router = useRouter();
-
-  return (
-    <>
-      <Popover
-        width={250}
-        trigger={({ toggle, open }) => (
-          <button
-            onClick={toggle}
-            className={cn(
-              "press w-full flex items-center gap-2.5 rounded-[12px] border transition-colors",
-              collapsed ? "justify-center p-1.5 border-transparent hover:bg-hover" : "p-2 pr-2.5 bg-surface border-line hover:border-line-strong shadow-xs",
-              open && "border-line-strong",
-            )}
-            aria-label="Switch project"
-          >
-            <TokenAvatar name={project.name} hue={project.hue} size={collapsed ? 28 : 30} isFeeOS={project.id === "p_feeos"} />
-            {!collapsed && (
-              <>
-                <span className="flex-1 min-w-0 text-left">
-                  <span className="block text-[13.5px] font-semibold truncate leading-tight">{project.name}</span>
-                  <span className="block mono text-[11.5px] text-muted leading-tight mt-0.5">${project.ticker}</span>
-                </span>
-                <ChevronsUpDown className="size-3.5 text-faint" />
-              </>
-            )}
-          </button>
-        )}
-      >
-        {(close) => (
-          <>
-            <MenuLabel>Managed projects</MenuLabel>
-            {projects.map((p) => (
-              <MenuItem
-                key={p.id}
-                onClick={() => {
-                  switchProject(p.id);
-                  close();
-                  toast.info(`Switched to ${p.name}`, `$${p.ticker} workspace loaded`);
-                }}
-                icon={<TokenAvatar name={p.name} hue={p.hue} size={20} isFeeOS={p.id === "p_feeos"} />}
-                right={p.id === project.id ? <Check className="size-3.5 text-orange" /> : <span className="mono text-[11px] text-faint">${p.ticker}</span>}
-              >
-                {p.name}
-              </MenuItem>
-            ))}
-            <MenuSep />
-            <MenuItem
-              icon={<Plus />}
-              onClick={() => {
-                close();
-                setNewOpen(true);
-              }}
-            >
-              Add project
-            </MenuItem>
-          </>
-        )}
-      </Popover>
-      <Modal
-        open={newOpen}
-        onClose={() => setNewOpen(false)}
-        title="Add a project"
-        subtitle="Register a token you created. It starts with an empty vault and a draft workflow."
-        width={460}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setNewOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!name.trim() || !ticker.trim()}
-              onClick={() => {
-                createProject({ name: name.trim(), ticker: ticker.trim(), templateId: "basic", sources: ["Pump.fun"] });
-                setNewOpen(false);
-                setName("");
-                setTicker("");
-                toast.success("Project created", "Your first workflow is ready in Flow Studio.");
-                router.push("/flow-studio");
-              }}
-            >
-              Create project
-            </Button>
-          </>
-        }
-      >
-        <div className="grid grid-cols-[1fr_140px] gap-3">
-          <Field label="Project name">
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Nova" maxLength={28} />
-          </Field>
-          <Field label="Ticker">
-            <Input value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} prefix="$" placeholder="NOVA" mono maxLength={8} />
-          </Field>
-        </div>
-      </Modal>
-    </>
+export function CoinBadge({ collapsed }: { collapsed: boolean }) {
+  const { flow, session } = useSession();
+  if (!session) return null;
+  const name = flow ? flow.name || "Your coin" : "No coin yet";
+  const content = (
+    <Link
+      href="/flow"
+      className={cn(
+        "press w-full flex items-center gap-2.5 rounded-[12px] border transition-colors",
+        collapsed ? "justify-center p-1.5 border-transparent hover:bg-hover" : "p-2 pr-2.5 bg-surface border-line hover:border-line-strong shadow-xs",
+      )}
+    >
+      <TokenAvatar name={flow?.symbol || name} hue={hueFor(flow?.mint ?? "")} size={collapsed ? 28 : 30} />
+      {!collapsed && (
+        <span className="flex-1 min-w-0 text-left">
+          <span className="block text-[13.5px] font-semibold truncate leading-tight">{name}</span>
+          <span className="block mono text-[11.5px] text-muted leading-tight mt-0.5">
+            {flow ? (flow.symbol ? `$${flow.symbol}` : short(flow.mint)) : "Set up your flow"}
+          </span>
+        </span>
+      )}
+    </Link>
   );
+  return collapsed ? <Tooltip content={name} side="right" className="w-full">{content}</Tooltip> : content;
+}
+
+function hueFor(text: string) {
+  let h = 0;
+  for (const c of text) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
 }
 
 export function WalletProfile({ collapsed }: { collapsed: boolean }) {
-  const wallet = useApp((s) => s.wallet);
-  const disconnect = useApp((s) => s.disconnectWallet);
-  if (!wallet.connected)
+  const { session, wallet, account, openConnect, signOut } = useSession();
+  if (!session)
     return (
       <button
-        onClick={() => window.dispatchEvent(new CustomEvent("feeos:connect"))}
+        onClick={openConnect}
         className={cn("press w-full flex items-center gap-2.5 rounded-[12px] text-[13px] font-medium text-fg-2 hover:bg-hover", collapsed ? "justify-center p-2" : "px-2.5 h-10")}
       >
         <Wallet className="size-4 text-muted" />
         {!collapsed && "Connect wallet"}
       </button>
     );
+  const live = !!wallet && account?.address === session.wallet;
   return (
     <Popover
       side="top"
-      width={230}
+      width={240}
       trigger={({ toggle }) => (
         <button onClick={toggle} className={cn("press w-full flex items-center gap-2.5 rounded-[12px] hover:bg-hover transition-colors", collapsed ? "justify-center p-1.5" : "p-1.5 pr-2")}>
-          <span className="relative size-8 rounded-full shrink-0 bg-[conic-gradient(from_200deg,#ffab42,#ff571a,#670f26,#ff7a1a,#ffab42)] shadow-[inset_0_0_0_2px_rgba(255,255,255,0.6)]">
-            <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-pos ring-2 ring-bg" />
-          </span>
+          {wallet ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={wallet.icon} alt="" className="size-8 rounded-full shrink-0" />
+          ) : (
+            <span className="size-8 rounded-full shrink-0 bg-[conic-gradient(from_200deg,#ffab42,#ff571a,#670f26,#ff7a1a,#ffab42)]" />
+          )}
           {!collapsed && (
             <span className="flex-1 min-w-0 text-left">
-              <span className="block text-[13px] font-medium leading-tight">{wallet.provider === "Demo" ? "Demo wallet" : wallet.provider}</span>
-              <span className="block mono text-[11.5px] text-muted leading-tight mt-0.5">{short(wallet.address ?? "")}</span>
+              <span className="block text-[13px] font-medium leading-tight">{wallet?.name ?? "Signed in"}</span>
+              <span className="block mono text-[11.5px] text-muted leading-tight mt-0.5">{short(session.wallet)}</span>
             </span>
           )}
         </button>
@@ -186,17 +112,21 @@ export function WalletProfile({ collapsed }: { collapsed: boolean }) {
     >
       {(close) => (
         <>
-          <MenuLabel>Connected · simulated</MenuLabel>
+          <MenuLabel>{live ? "Connected · mainnet" : "Signed in · wallet locked"}</MenuLabel>
+          {!live && (
+            <MenuItem icon={<Wallet />} onClick={() => { close(); openConnect(); }}>
+              Reconnect wallet
+            </MenuItem>
+          )}
           <MenuItem
             icon={<LogOut />}
             danger
             onClick={() => {
-              disconnect();
               close();
-              toast.info("Wallet disconnected");
+              void signOut().then(() => toast.info("Signed out"));
             }}
           >
-            Disconnect
+            Sign out
           </MenuItem>
         </>
       )}
@@ -224,7 +154,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed, onToggle: toggle }: { 
           )}
         </div>
         <div className={cn("px-3 pb-2", c && "px-2")}>
-          <ProjectSwitcher collapsed={c} />
+          <CoinBadge collapsed={c} />
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-3">
           {NAV.map((g) => (
@@ -246,8 +176,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed, onToggle: toggle }: { 
             <StatusDot tone="pos" pulse />
             {!c && (
               <span className="flex-1 flex items-center justify-between">
-                <span>Solana · Demo</span>
-                <span className="mono text-[11px] text-faint">99.9%</span>
+                <span>Solana mainnet</span>
               </span>
             )}
           </div>

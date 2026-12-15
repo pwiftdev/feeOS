@@ -7,7 +7,7 @@ import { useApp } from "@/store/useApp";
 import { Toaster } from "./Toaster";
 import { LogoMark } from "./ui";
 
-/** Waits for the persisted demo store before rendering app screens. */
+/** Waits for saved display preferences before rendering app screens. */
 export function HydrationGate({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {

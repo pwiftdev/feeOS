@@ -2,14 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: { default: "feeOS — Program your revenue", template: "%s · feeOS" },
+  title: { default: "feeOS — Route your Pump.fun creator fees", template: "%s · feeOS" },
   description:
-    "Programmable revenue management for Solana token creators. Visually configure, automate and verify how creator fees are distributed.",
+    "Claim your Pump.fun creator fees and split them in one signed run: payouts, buyback and burn, USDC treasury and PumpSwap liquidity. Non-custodial, on Solana mainnet.",
   icons: { icon: "/favicon.png", apple: "/brand/feeos-mark-256.png" },
 };
 
@@ -20,7 +19,7 @@ export const viewport: Viewport = {
   ],
 };
 
-const themeScript = `try{var s=JSON.parse(localStorage.getItem('feeos-store')||'{}');if(s.state&&s.state.theme==='dark'&&location.pathname!=='/')document.documentElement.classList.add('dark');if(s.state&&s.state.reduceMotion)document.documentElement.classList.add('reduce-motion')}catch(e){}`;
+const themeScript = `try{var s=JSON.parse(localStorage.getItem('feeos-prefs')||'{}');if(s.state&&s.state.theme==='dark'&&location.pathname!=='/')document.documentElement.classList.add('dark');if(s.state&&s.state.reduceMotion)document.documentElement.classList.add('reduce-motion')}catch(e){}`;
 
 export default async function RootLayout({
   children,

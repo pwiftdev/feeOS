@@ -1,78 +1,118 @@
-"use client";
-
-import { useState } from "react";
 import Link from "next/link";
-import { BookOpen, Vault, Workflow, Lock, Play, Globe, ShieldCheck, Zap, ArrowRight } from "lucide-react";
+import { CircleDollarSign, Coins, Compass, Droplets, Flame, KeyRound, Play, ShieldCheck, Wallet, Workflow } from "lucide-react";
 import { PageHeader } from "@/components/ui";
-import { cn } from "@/lib/format";
 
-const SECTIONS = [
-  { id: "concepts", icon: <BookOpen />, title: "Core concepts", body: [
-    "feeOS sits between where your token earns revenue and where that revenue should go. Revenue sources deposit into a programmable vault; workflows decide what happens next.",
-    "Everything is visual: sources, logic, actions and destinations are modules you connect on a canvas. Published workflows are the single source of truth for your vault.",
-  ], link: { href: "/flow-studio", label: "Open Flow Studio" } },
-  { id: "vaults", icon: <Vault />, title: "Vaults", body: [
-    "A vault is a program-derived account that only your published workflows can move funds from. Balances are split into available, reserved (scheduled streams and payouts) and pending (awaiting the next execution).",
-    "Deposits into the main revenue vault count as creator revenue. You can create additional vaults for development, community or liquidity reserves.",
-  ], link: { href: "/vaults", label: "Manage vaults" } },
-  { id: "flows", icon: <Workflow />, title: "Building workflows", body: [
-    "Drag modules from the library or double-click them to add. Connect an output handle to an input handle to route funds. Percentage splits must total exactly 100% before you can publish.",
-    "Shortcuts: ⌘Z undo, ⇧⌘Z redo, ⌘S save draft, Delete removes the selection, Shift-drag selects multiple modules. Hover a module to highlight its full path.",
-  ], link: { href: "/templates", label: "Browse templates" } },
-  { id: "simulate", icon: <Play />, title: "Simulation", body: [
-    "Simulate runs your workflow against a hypothetical amount and animates funds through each module in order. Results include conversions, estimated network fees, held funds and projected balances.",
-    "When the workflow is published and linked to the main vault, you can execute the simulated result on the demo ledger to update balances across feeOS.",
-  ] },
-  { id: "automations", icon: <Zap />, title: "Automations", body: [
-    "Automations decide when a workflow executes: on every deposit above a minimum, on a schedule, or when a balance crosses a threshold.",
-  ], link: { href: "/automations", label: "Configure automations" } },
-  { id: "commitments", icon: <Lock />, title: "Revenue commitments", body: [
-    "A commitment publicly locks one allocation (for example, 40% to development) for a fixed period. While active, Flow Studio locks that output and rejects any publish that changes it.",
-    "Commitments only apply to revenue received by the configured vault. Funds that never reach the vault are not covered.",
-  ], link: { href: "/commitments", label: "Create a commitment" } },
-  { id: "public", icon: <Globe />, title: "Public transparency", body: [
-    "Every project gets a shareable page with revenue, distributions, active rules, commitments and the full configuration history. Holders do not need a wallet to view it.",
-  ], link: { href: "/explorer", label: "Visit the explorer" } },
-  { id: "security", icon: <ShieldCheck />, title: "Security & this demo", body: [
-    "feeOS never requests private keys or seed phrases. In this prototype, wallet connections, signatures and transactions are simulated locally and stored in your browser.",
-    "Integrations shown are illustrative and do not represent partnerships or live connections.",
-  ] },
+const SECTIONS: { id: string; icon: React.ReactNode; title: string; body: string[]; link?: { href: string; label: string } }[] = [
+  {
+    id: "what",
+    icon: <Coins />,
+    title: "What feeOS does",
+    body: [
+      "Pump.fun pays creators a share of trading fees on their coins. Those fees wait in a creator vault on Solana until the creator claims them. feeOS claims them for you and splits them in the same run, following a flow you design.",
+      "Every run is a set of Solana transactions that your own wallet signs. feeOS builds them and sends them, but it never holds your SOL, never takes custody of your coin, and never asks for a seed phrase or private key.",
+    ],
+  },
+  {
+    id: "flow",
+    icon: <Workflow />,
+    title: "Designing a flow",
+    body: [
+      "Pick the coin your wallet created, then add up to 8 destinations, each with a percentage of every claim. Any share you leave unassigned stays in your wallet.",
+      "Pump.fun keeps one creator vault per wallet, so a run claims fees from every coin that wallet created. One wallet routes one coin with feeOS.",
+      "Shares are computed in whole lamports and rounded down; rounding dust stays with you. A share below its minimum (0.001 SOL for wallets and buybacks, 0.01 SOL for USDC swaps and liquidity) is skipped for that run and stays in your wallet.",
+    ],
+    link: { href: "/flow", label: "Design your flow" },
+  },
+  {
+    id: "wallet",
+    icon: <Wallet />,
+    title: "Send to wallet",
+    body: ["Pays SOL to any Solana wallet inside the claim transaction itself, so claim and payout land together or not at all."],
+  },
+  {
+    id: "buyback",
+    icon: <Flame />,
+    title: "Buy back & burn",
+    body: [
+      "Buys your coin with the share, on the Pump.fun bonding curve before graduation and in the PumpSwap pool after, then burns exactly the amount bought in the same transaction. A 3% price tolerance is included in the share, so the buy never spends more than the share.",
+      "Tokens you already held are never touched; only the bought amount is burned.",
+    ],
+  },
+  {
+    id: "usdc",
+    icon: <CircleDollarSign />,
+    title: "Swap to USDC",
+    body: [
+      "Swaps the share to USDC through Jupiter's routing and delivers it straight to the wallet you choose, such as a treasury. The swap has a guaranteed minimum output (1% tolerance) or it reverts and the SOL stays with you.",
+    ],
+  },
+  {
+    id: "liquidity",
+    icon: <Droplets />,
+    title: "Add liquidity",
+    body: [
+      "For coins that have graduated to PumpSwap: buys your coin with part of the share and deposits both sides into the coin's canonical PumpSwap pool. The LP tokens go to your wallet, so you keep control of the position. Before graduation this share stays in your wallet.",
+    ],
+  },
+  {
+    id: "run",
+    icon: <Play />,
+    title: "Running a flow",
+    body: [
+      "Press Run flow when at least 0.002 SOL of fees is waiting. feeOS reads your vault on Solana, builds the transactions and shows the exact split. You approve them all in one wallet prompt.",
+      "The claim goes first. Each later step is sent only after the one before it confirms. If a step fails or expires, its SOL simply stays in your wallet, and you can finish the remaining steps later from Activity.",
+      "Your wallet pays Solana network fees and any token-account rent, typically a few thousandths of a SOL per run.",
+    ],
+  },
+  {
+    id: "safety",
+    icon: <ShieldCheck />,
+    title: "What feeOS checks for you",
+    body: [
+      "The coin must be a standard Pump.fun coin that pays SOL creator fees straight to your wallet. Coins using Pump.fun fee sharing, cashback, holder rewards or non-SOL pairs are refused with an explanation.",
+      "Before sending, the server checks that what your wallet signed is byte-for-byte the transaction it prepared. The site checks that your wallet did not alter it either.",
+    ],
+  },
+  {
+    id: "signin",
+    icon: <KeyRound />,
+    title: "Signing in",
+    body: [
+      "Connecting your wallet asks you to sign a free sign-in message (Sign In With Solana). It is not a transaction and costs nothing. Your session lasts until you sign out or it expires.",
+    ],
+  },
+  {
+    id: "explorer",
+    icon: <Compass />,
+    title: "Public explorer",
+    body: ["Every flow and its runs are public, so your community can see where creator fees go and verify each transaction on Solscan."],
+    link: { href: "/explorer", label: "Open the explorer" },
+  },
 ];
 
 export default function DocsPage() {
-  const [active, setActive] = useState(SECTIONS[0].id);
   return (
-    <div>
-      <PageHeader title="Documentation" subtitle="How feeOS turns creator fees into programmable, verifiable revenue." />
-      <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-8">
-        <nav className="hidden lg:block sticky top-24 self-start space-y-0.5">
-          {SECTIONS.map((s) => (
-            <a key={s.id} href={`#${s.id}`} onClick={() => setActive(s.id)} className={cn("flex items-center gap-2.5 h-9 px-2.5 rounded-[10px] text-[13px] transition-colors [&>svg]:size-4", active === s.id ? "bg-orange-soft text-orange-deep dark:text-orange-bright font-medium" : "text-fg-2 hover:bg-hover")}>
-              {s.icon}
-              {s.title}
-            </a>
-          ))}
-        </nav>
-        <div className="space-y-4 max-w-[760px]">
-          {SECTIONS.map((s) => (
-            <section key={s.id} id={s.id} className="card p-6 scroll-mt-24">
-              <div className="flex items-center gap-3">
-                <span className="icon-glass size-9 rounded-[11px] flex items-center justify-center text-orange [&>svg]:size-4">{s.icon}</span>
-                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{s.title}</h2>
-              </div>
-              <div className="mt-3 space-y-2.5 text-[13.5px] leading-relaxed text-fg-2">
-                {s.body.map((p) => (
-                  <p key={p}>{p}</p>
-                ))}
-              </div>
-              {s.link && (
-                <Link href={s.link.href} className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-orange hover:gap-2 transition-all">
-                  {s.link.label} <ArrowRight className="size-3.5" />
-                </Link>
-              )}
-            </section>
-          ))}
-        </div>
+    <div className="max-w-[820px]">
+      <PageHeader title="How it works" subtitle="What feeOS does with your creator fees, step by step." />
+      <div className="space-y-4">
+        {SECTIONS.map((s) => (
+          <section key={s.id} id={s.id} className="card p-5 sm:p-6 scroll-mt-24">
+            <div className="flex items-center gap-2.5">
+              <span className="icon-glass size-8 rounded-[10px] flex items-center justify-center text-fg-2 [&>svg]:size-4">{s.icon}</span>
+              <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{s.title}</h2>
+            </div>
+            <div className="mt-3 space-y-2.5">
+              {s.body.map((p) => (
+                <p key={p} className="text-[13.5px] leading-6 text-fg-2">{p}</p>
+              ))}
+            </div>
+            {s.link && (
+              <Link href={s.link.href} className="mt-3 inline-block text-[13px] font-medium text-orange hover:underline">
+                {s.link.label} →
+              </Link>
+            )}
+          </section>
+        ))}
       </div>
     </div>
   );

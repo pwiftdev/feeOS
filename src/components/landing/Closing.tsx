@@ -5,7 +5,6 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Plus } from "lucide-react";
 import { LogoMark } from "@/components/ui";
-import { INTEGRATIONS } from "@/lib/mock";
 import { RiverCanvas, RiverFallback } from "./river/RiverCanvas";
 import { useNear } from "./useNear";
 import { cn } from "@/lib/format";
@@ -16,15 +15,28 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 /* Ecosystem                                                            */
 /* ------------------------------------------------------------------ */
 
+// "live" means feeOS builds real mainnet transactions with it today; "planned" is not built yet.
+// No partnership is implied either way.
+const INTEGRATIONS = [
+  { key: "pumpfun", name: "Pump.fun", mono: "P", color: "#3aa86b" },
+  { key: "pumpswap", name: "PumpSwap", mono: "P", color: "#1d7a4c" },
+  { key: "jupiter", name: "Jupiter", mono: "J", color: "#1fa37a" },
+  { key: "bags", name: "Bags", mono: "B", color: "#7a5af5" },
+  { key: "meteora", name: "Meteora", mono: "M", color: "#e8562a" },
+  { key: "raydium", name: "Raydium", mono: "R", color: "#5a4bd6" },
+  { key: "squads", name: "Squads", mono: "S", color: "#111111" },
+  { key: "streamflow", name: "Streamflow", mono: "S", color: "#2c6be0" },
+] as const;
+
 const ECO: { key: string; role: string; status: "demo" | "planned"; angle: number }[] = [
-  { key: "pumpfun", role: "Creator fees", status: "demo", angle: 200 },
-  { key: "techfun", role: "Creator rewards", status: "demo", angle: 160 },
-  { key: "bags", role: "Creator royalties", status: "demo", angle: 240 },
-  { key: "jupiter", role: "Swaps", status: "demo", angle: 300 },
-  { key: "meteora", role: "Liquidity", status: "demo", angle: 340 },
+  { key: "pumpfun", role: "Creator fee claims", status: "demo", angle: 200 },
+  { key: "pumpswap", role: "Buybacks & liquidity", status: "demo", angle: 160 },
+  { key: "jupiter", role: "USDC swaps", status: "demo", angle: 240 },
+  { key: "bags", role: "Creator royalties", status: "planned", angle: 300 },
+  { key: "meteora", role: "Liquidity", status: "planned", angle: 340 },
   { key: "raydium", role: "Liquidity", status: "planned", angle: 20 },
-  { key: "squads", role: "Multisig treasury", status: "demo", angle: 60 },
-  { key: "streamflow", role: "Vesting streams", status: "demo", angle: 120 },
+  { key: "squads", role: "Multisig treasury", status: "planned", angle: 60 },
+  { key: "streamflow", role: "Vesting streams", status: "planned", angle: 120 },
 ];
 
 function Tile({ k, role, status, className }: { k: string; role: string; status: "demo" | "planned"; className?: string }) {
@@ -115,13 +127,13 @@ export function Ecosystem() {
         <div className="mt-12 flex flex-col items-center gap-3 text-center">
           <div className="flex flex-wrap justify-center gap-4 text-[12.5px] text-[#4a4a48]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-[#FF571A]" /> Simulated connector in the demo
+              <span className="size-2 rounded-full bg-[#FF571A]" /> Used by feeOS on mainnet today
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="size-2 rounded-full bg-[#C9C9C4]" /> Planned
             </span>
           </div>
-          <p className="text-[12.5px] text-[#A3A3A0] max-w-[560px]">Names refer to third-party Solana protocols to show where revenue can come from and go. They don’t imply a partnership, and no live integration has been released yet.</p>
+          <p className="text-[12.5px] text-[#A3A3A0] max-w-[560px]">Names refer to third-party Solana protocols that feeOS works with or plans to support. feeOS builds transactions against their public on-chain programs and APIs; this doesn’t imply a partnership.</p>
         </div>
       </div>
     </section>
@@ -135,35 +147,31 @@ export function Ecosystem() {
 const FAQS = [
   {
     q: "What is feeOS?",
-    a: "feeOS is a visual tool for Solana token creators to decide where their creator fees go. You connect a revenue source, build a flow of splits, swaps and rules, and feeOS routes each payment along it. The current release is an interactive demo that runs on simulated data.",
+    a: "feeOS routes Pump.fun creator fees. You choose where your coin's fees go, and each run claims them and splits them in transactions your own wallet signs: payouts to wallets, buyback and burn, USDC for a treasury, or liquidity for your PumpSwap pool.",
   },
   {
-    q: "How does revenue routing work?",
-    a: "Fees arrive in a feeOS vault. Your published flow splits them by percentage, applies any rules — thresholds, schedules or conditions — and sends each share to its destination: a wallet, a multisig, a liquidity pool or a swap. In the demo every step is simulated, so you can see the result before anything is live.",
+    q: "How does a run work?",
+    a: "feeOS reads the creator fees waiting for your wallet on Solana, builds the transactions for your flow and shows you the exact split. You approve them in one wallet prompt. The claim goes first, and each later step is sent only after the one before it confirms.",
   },
   {
-    q: "Which launchpads are supported?",
-    a: "The demo includes simulated connectors for Pump.fun, Bags and Tech.fun as revenue sources. They show how routing would work; live connections haven’t been released yet.",
+    q: "Which coins are supported?",
+    a: "Pump.fun coins paired with SOL whose creator fees go straight to the creator wallet, both on the bonding curve and after graduation to PumpSwap. Coins that use Pump.fun fee sharing, cashback or holder rewards aren't supported yet. Liquidity needs a graduated coin.",
   },
   {
-    q: "Can I change my fee distribution?",
-    a: "Yes. Edit the flow in Flow Studio, simulate it, then publish a new version. Every published change is recorded in your configuration history and shown on your public page.",
-  },
-  {
-    q: "Can I lock an allocation?",
-    a: "Yes. A revenue commitment locks a destination’s percentage for a set period — for example 40% to development for 180 days. While it’s active, Flow Studio rejects any publish that would change it. In the current demo, commitments are enforced inside the app; they aren’t onchain guarantees.",
+    q: "Can I change my flow?",
+    a: "Yes, any time. Each saved change gets a new version number, and the next run uses the latest version.",
   },
   {
     q: "Who controls my funds?",
-    a: "feeOS is designed so vaults are owned by your wallet or a Squads multisig, not by feeOS. The current demo never asks for private keys or seed phrases and doesn’t move real funds.",
+    a: "You do. feeOS never takes custody: fees go from Pump.fun's creator vault through transactions you sign, straight to the destinations you chose. feeOS never asks for a private key or seed phrase.",
   },
   {
-    q: "Can my community verify distributions?",
-    a: "Each project can have a public page showing allocations, commitments, distribution history and configuration changes. In the demo these records are simulated and clearly labelled; they aren’t verified mainnet activity.",
+    q: "Can my community verify where fees go?",
+    a: "Yes. The public explorer shows every coin's split and runs, and each step links to its transaction on Solscan.",
   },
   {
     q: "How much does feeOS cost?",
-    a: "Pricing hasn’t been announced. The demo is free to explore.",
+    a: "feeOS charges nothing. Your wallet pays Solana network fees and any token-account rent, usually a few thousandths of a SOL per run.",
   },
 ];
 
@@ -243,7 +251,7 @@ export function FinalCta() {
 
 type FLink = { label: string; href?: string };
 const COLS: { title: string; links: FLink[] }[] = [
-  { title: "Product", links: [{ label: "Launch App", href: "/app" }, { label: "Flow Studio", href: "/flow-studio" }, { label: "Explorer", href: "/explorer" }] },
+  { title: "Product", links: [{ label: "Launch App", href: "/app" }, { label: "Flow", href: "/flow" }, { label: "Explorer", href: "/explorer" }] },
   { title: "Resources", links: [{ label: "Documentation", href: "/docs" }, { label: "FAQ", href: "#faq" }, { label: "GitHub" }] },
   { title: "Community", links: [{ label: "X" }, { label: "Telegram" }] },
   { title: "Legal", links: [{ label: "Terms" }, { label: "Privacy" }] },

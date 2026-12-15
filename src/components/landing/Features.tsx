@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import Link from "next/link";
-import { ArrowLeftRight, ArrowUpRight, CircleCheck, CodeXml, Coins, GitBranch, Landmark, Lock, MousePointer2, Play, RotateCcw, Split, UsersRound, Wallet } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, CircleCheck, CircleDollarSign, CodeXml, Coins, Droplets, Flame, GitBranch, Landmark, MousePointer2, Play, RotateCcw, Split, UsersRound, Wallet } from "lucide-react";
 import { LogoMark } from "@/components/ui";
 import { cn, fmt } from "@/lib/format";
 
@@ -98,7 +98,7 @@ function MiniStudio() {
     <div ref={ref} className={cn(panel, "relative overflow-hidden")}>
       <div className="flex items-center justify-between h-12 px-4 border-b border-[#EFEFEC]">
         <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#3a3a3a]">
-          <GitBranch className="size-3.5 text-[#FF571A]" /> Flow Studio
+          <GitBranch className="size-3.5 text-[#FF571A]" /> Flow
           <span className="text-[#A3A3A0]">/</span> Main revenue flow
         </div>
         <button onClick={() => { setStep(0); setRun((r) => r + 1); }} className="press inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11.5px] font-medium text-[#3a3a3a] hover:bg-[#F5F5F3]" aria-label="Replay the Flow Studio demo">
@@ -234,137 +234,51 @@ function MiniStudio() {
 /* ------------------------------------------------------------------ */
 
 function RulesPanel() {
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { amount: 0.4 });
-  const reduce = useReducedMotion();
-  const [balance, setBalance] = useState(142);
-  const [manual, setManual] = useState(false);
-
-  useEffect(() => {
-    if (!inView || manual || reduce) return;
-    let target = 64;
-    const id = window.setInterval(() => {
-      setBalance((b) => {
-        const next = b + (target - b) * 0.08;
-        if (Math.abs(next - target) < 0.6) target = target < 100 ? 148 : 64;
-        return next;
-      });
-    }, 60);
-    return () => clearInterval(id);
-  }, [inView, manual, reduce]);
-
-  const low = balance < 100;
-  const share = low ? 60 : 20;
   const rows = [
-    { k: "IF", body: (
-      <>
-        Treasury balance <span className="text-[#737373]">&lt;</span> <span className="mono">100 SOL</span>
-      </>
-    ), on: true },
-    { k: "THEN", body: (
-      <>
-        Route <span className="mono">60%</span> to treasury
-      </>
-    ), on: low },
-    { k: "ELSE", body: (
-      <>
-        Route <span className="mono">20%</span> to treasury
-      </>
-    ), on: !low },
+    { icon: <Flame className="size-4" />, name: "Buy back & burn", note: "Pump.fun curve or PumpSwap", pct: 20 },
+    { icon: <CircleDollarSign className="size-4" />, name: "Swap to USDC", note: "Jupiter route, to your treasury", pct: 20 },
+    { icon: <Droplets className="size-4" />, name: "Add liquidity", note: "Canonical PumpSwap pool", pct: 60 },
   ];
-
   return (
-    <div ref={ref} className={cn(panel, "p-5 sm:p-6")}>
+    <div className={cn(panel, "p-5 sm:p-6")}>
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <span className="size-9 rounded-[11px] bg-[#FFF6E3] text-[#C27A00] flex items-center justify-center">
-            <GitBranch className="size-4" />
-          </span>
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#C27A00]">Logic</div>
-            <div className="text-[14px] font-semibold">Treasury guardrail</div>
-          </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#D93A0A]">Example flow</div>
+          <div className="text-[14px] font-semibold">$FEE strategy</div>
         </div>
         <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full border border-[#E8E8E5] text-[10.5px] font-medium text-[#737373]">
-          <span className="size-1.5 rounded-full bg-[#169B62] pulse-dot" /> Simulated
+          Signed by the creator
         </span>
       </div>
-
       <div className="mt-5 space-y-2">
         {rows.map((r) => (
-          <div key={r.k} className={cn("flex items-center gap-3 rounded-[14px] border px-3.5 h-12 transition-all duration-500", r.on ? (r.k === "IF" ? "border-[#E8E8E5] bg-[#FAF9F6]" : "border-[#FF571A]/40 bg-[#FFF1EA]") : "border-[#EFEFEC] bg-white opacity-55")}>
-            <span className={cn("mono text-[11px] font-semibold w-11 tracking-[0.06em]", r.on && r.k !== "IF" ? "text-[#D93A0A]" : "text-[#737373]")}>{r.k}</span>
-            <span className="text-[14px] text-[#111]">{r.body}</span>
-            {r.on && r.k !== "IF" && <CircleCheck className="ml-auto size-4 text-[#FF571A]" />}
+          <div key={r.name} className="flex items-center gap-3 rounded-[14px] border border-[#EFEFEC] bg-[#FAF9F6] px-3.5 h-14">
+            <span className="size-8 rounded-[10px] bg-[#FFF1EA] text-[#D93A0A] flex items-center justify-center">{r.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] text-[#111] font-medium">{r.name}</span>
+              <span className="block text-[11.5px] text-[#737373]">{r.note}</span>
+            </span>
+            <span className="mono text-[15px] font-semibold text-[#111]">{r.pct}%</span>
           </div>
         ))}
       </div>
-
-      <div className="mt-6">
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="treasury-balance" className="text-[12.5px] text-[#737373]">
-            Treasury balance
-          </label>
-          <span className={cn("mono text-[22px] font-semibold tracking-[-0.03em] transition-colors", low ? "text-[#D93A0A]" : "text-[#111]")}>{fmt(balance, 1)} SOL</span>
-        </div>
-        <div className="relative mt-3">
-          <input
-            id="treasury-balance"
-            type="range"
-            min={0}
-            max={200}
-            step={1}
-            value={balance}
-            onChange={(e) => {
-              setManual(true);
-              setBalance(+e.target.value);
-            }}
-            className="landing-range w-full"
-            style={{ ["--v" as string]: `${balance / 2}%` }}
-          />
-          <span className="absolute top-[14px] left-1/2 -translate-x-1/2 flex flex-col items-center text-[10px] text-[#A3A3A0] pointer-events-none">
-            <span className="w-px h-2 bg-[#cfcfca]" />
-            100 SOL
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-8">
-        <div className="flex items-center justify-between text-[12px] text-[#737373]">
-          <span>Next distribution of 10 SOL</span>
-          {manual && (
-            <button className="press text-[#D93A0A] font-medium inline-flex items-center gap-1" onClick={() => setManual(false)}>
-              <Play className="size-3" /> Resume demo
-            </button>
-          )}
-        </div>
-        <div className="mt-2.5 flex h-10 rounded-[12px] overflow-hidden border border-[#EFEFEC]">
-          <motion.div className="h-full flex items-center px-3 text-white text-[12px] font-semibold whitespace-nowrap btn-molten" animate={{ width: `${share}%` }} transition={{ type: "spring", stiffness: 140, damping: 22 }}>
-            Treasury · {fmt(share / 10, 1)} SOL
-          </motion.div>
-          <div className="flex-1 h-full flex items-center justify-end px-3 text-[12px] font-medium text-[#3a3a3a] bg-[#F5F5F3] whitespace-nowrap">Other outputs · {fmt((100 - share) / 10, 1)} SOL</div>
-        </div>
-      </div>
+      <p className="mt-5 text-[12.5px] leading-5 text-[#737373]">
+        Each run claims your Pump.fun creator fees, then executes every share in transactions your own wallet approves.
+      </p>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* 3 — public transparency preview                                      */
-/* ------------------------------------------------------------------ */
-
 const ALLOC = [
-  { label: "Development", pct: 40, color: "#FF571A", addr: "DvLp…8kQe" },
-  { label: "Treasury", pct: 25, color: "#FF782D", addr: "SqdT…r3Mx" },
-  { label: "Liquidity", pct: 20, color: "#FFAB52", addr: "MtrA…L9pD" },
-  { label: "Community", pct: 15, color: "#8F271B", addr: "CmVt…2hWn" },
+  { label: "Buyback & burn", pct: 20, color: "#FF571A", addr: "burned" },
+  { label: "USDC treasury", pct: 20, color: "#FF782D", addr: "SqdT…r3Mx" },
+  { label: "Liquidity", pct: 60, color: "#FFAB52", addr: "PumpSwap" },
 ];
 const HISTORY = [
-  { label: "Development", amt: 4.99, ago: "2m" },
-  { label: "Treasury", amt: 3.12, ago: "2m" },
-  { label: "Liquidity", amt: 2.5, ago: "2m" },
-  { label: "Community", amt: 1.87, ago: "2m" },
-  { label: "Development", amt: 6.62, ago: "3h" },
+  { label: "Liquidity", amt: 3.0, ago: "2m" },
+  { label: "USDC treasury", amt: 1.0, ago: "2m" },
+  { label: "Buyback & burn", amt: 1.0, ago: "2m" },
+  { label: "Creator fee claim", amt: 5.0, ago: "2m" },
 ];
 
 function PublicPreview() {
@@ -383,9 +297,9 @@ function PublicPreview() {
 
       <div className="mt-5 grid grid-cols-3 gap-2">
         {[
-          { k: "Received", v: "1,284.72" },
-          { k: "Distributed", v: "1,000.00" },
-          { k: "In vault", v: "284.72" },
+          { k: "Claimed", v: "1,284.72" },
+          { k: "Routed", v: "1,027.78" },
+          { k: "Kept", v: "256.94" },
         ].map((s) => (
           <div key={s.k} className="rounded-[14px] bg-[#FAF9F6] border border-[#EFEFEC] p-3">
             <div className="text-[11px] text-[#737373]">{s.k}</div>
@@ -408,11 +322,6 @@ function PublicPreview() {
               <span className="size-2 rounded-full" style={{ background: a.color }} />
               <span className="font-medium">{a.label}</span>
               <span className="mono text-[11px] text-[#A3A3A0]">{a.addr}</span>
-              {a.label === "Development" && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] text-[#D93A0A] font-medium">
-                  <Lock className="size-3" /> locked 180d
-                </span>
-              )}
               <span className="ml-auto mono font-semibold">{a.pct}%</span>
             </div>
           ))}
@@ -421,7 +330,7 @@ function PublicPreview() {
 
       <div className="mt-4 rounded-[16px] border border-[#EFEFEC] overflow-hidden">
         <div className="px-3.5 h-9 flex items-center justify-between bg-[#FAF9F6] text-[11px] font-medium text-[#737373] uppercase tracking-[0.06em]">
-          <span>Distribution history</span>
+          <span>Run history</span>
           <span>Example data</span>
         </div>
         {HISTORY.map((h, i) => (
@@ -429,7 +338,7 @@ function PublicPreview() {
             <Coins className="size-3.5 text-[#FF571A]" />
             <span>{h.label}</span>
             <span className="text-[#A3A3A0] text-[11.5px]">{h.ago} ago</span>
-            <span className="ml-auto mono font-medium">−{fmt(h.amt)} SOL</span>
+            <span className="ml-auto mono font-medium">{fmt(h.amt)} SOL</span>
           </motion.div>
         ))}
       </div>
@@ -468,10 +377,10 @@ export function Features() {
           </h2>
         </Reveal>
         <div className="mt-20 sm:mt-28 space-y-28 sm:space-y-40">
-          <Showcase n="Design" title="Design your flow." body="Connect wallets, configure splits and build custom revenue workflows with a visual editor.">
+          <Showcase n="Design" title="Design your flow." body="Pick your Pump.fun coin, split its creator fees across wallets and on-chain actions, and preview every amount before you run it.">
             <MiniStudio />
           </Showcase>
-          <Showcase n="Rules" title="Set the rules." body="Configure thresholds, schedules and conditional logic for how your revenue moves." flip>
+          <Showcase n="Actions" title="Put fees to work." body="Buy back and burn your coin, swap to USDC for a treasury, or deepen your PumpSwap pool. Every action runs on Solana mainnet today." flip>
             <RulesPanel />
           </Showcase>
           <Showcase
@@ -480,8 +389,8 @@ export function Features() {
             title="Show where it goes."
             body="Give your community a clear view of revenue allocations, distribution history and onchain activity."
             extra={
-              <Link href="/project/feeos" className="press group mt-7 inline-flex items-center gap-1.5 h-11 pl-5 pr-4 rounded-full bg-[#111] text-white text-[14px] font-medium hover:bg-black">
-                Explore a sample project
+              <Link href="/explorer" className="press group mt-7 inline-flex items-center gap-1.5 h-11 pl-5 pr-4 rounded-full bg-[#111] text-white text-[14px] font-medium hover:bg-black">
+                Open the explorer
                 <ArrowUpRight className="size-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </Link>
             }
