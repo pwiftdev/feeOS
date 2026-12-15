@@ -11,7 +11,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: "Workspace",
     items: [
       { href: "/app", label: "Overview", icon: LayoutDashboard },
-      { href: "/flow", label: "Flow", icon: Workflow },
+      { href: "/flow", label: "Flow Studio", icon: Workflow },
       { href: "/activity", label: "Activity", icon: History },
     ],
   },

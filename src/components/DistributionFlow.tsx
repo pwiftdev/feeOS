@@ -81,7 +81,7 @@ export function DistributionFlow({ outputs, vaultLabel = "feeOS Vault", vaultSub
                 />
                 {Array.from({ length: count }).map((_, k) => (
                   <circle key={k} r={2.4} fill="#fff" stroke="#ff571a" strokeWidth={1.5} className="motion-particle">
-                    <animateMotion dur={`${2.6 + i * 0.25}s`} repeatCount="indefinite" begin={`${(k * (2.6 + i * 0.25)) / count}s`} path={d} keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.6 1" />
+                    <animateMotion dur={`${2.6 + i * 0.25}s`} repeatCount="indefinite" begin={`-${(k * (2.6 + i * 0.25)) / count}s`} path={d} keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.6 1" />
                   </circle>
                 ))}
               </g>
