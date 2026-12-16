@@ -254,7 +254,7 @@ export function FinalCta() {
 type FLink = { label: string; href?: string };
 const COLS: { title: string; links: FLink[] }[] = [
   { title: "Product", links: [{ label: "Launch App", href: "/app" }, { label: "Flow", href: "/flow" }, { label: "Explorer", href: "/explorer" }] },
-  { title: "Resources", links: [{ label: "Documentation", href: "/docs" }, { label: "FAQ", href: "#faq" }, { label: "GitHub" }] },
+  { title: "Resources", links: [{ label: "Documentation", href: "/docs" }, { label: "Roadmap", href: "/roadmap" }, { label: "FAQ", href: "#faq" }, { label: "GitHub" }] },
   { title: "Community", links: [{ label: "X" }, { label: "Telegram" }] },
   { title: "Legal", links: [{ label: "Terms" }, { label: "Privacy" }] },
 ];

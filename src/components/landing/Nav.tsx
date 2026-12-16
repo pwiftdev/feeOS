@@ -13,6 +13,7 @@ const LINKS = [
   { href: "#transparency", label: "Transparency" },
   { href: "#faq", label: "FAQ" },
   { href: "/docs", label: "Docs" },
+  { href: "/roadmap", label: "Roadmap" },
 ];
 
 /** Reads the `data-nav` theme of whatever section sits under the bar. */
