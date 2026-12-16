@@ -3,6 +3,7 @@
 import { Nav } from "./Nav";
 import { HeroFlow } from "./HeroFlow";
 import { Features } from "./Features";
+import { FeeState } from "./FeeState";
 import { Ecosystem, Faq, FinalCta, Footer } from "./Closing";
 
 export function Landing() {
@@ -24,6 +25,7 @@ export function Landing() {
       <main>
         <HeroFlow />
         <Features />
+        <FeeState />
         <Ecosystem />
         <Faq />
         <FinalCta />

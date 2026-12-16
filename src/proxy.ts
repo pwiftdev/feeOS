@@ -5,7 +5,8 @@ import { apiOrigin } from "./lib/api-origin";
 export function proxy(request: NextRequest) {
   const nonce = randomBytes(18).toString("base64");
   const dev = process.env.NODE_ENV === "development";
-  const api = request.nextUrl.pathname === "/" ? null : apiOrigin();
+  // The landing page reads the public $FEE explorer numbers, so it may reach the API too.
+  const api = apiOrigin();
   const policy = [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
