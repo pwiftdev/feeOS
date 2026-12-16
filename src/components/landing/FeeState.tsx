@@ -69,7 +69,7 @@ export function FeeState() {
               <div className="text-[12px] uppercase tracking-[0.1em] text-[#737373]">Creator fees claimed</div>
               <div className="mt-2 text-[clamp(40px,5vw,64px)] font-semibold tracking-[-0.04em] text-[#090B0E]">{sol(ready.stats.claimed, 3)} <span className="text-[0.45em] text-[#737373]">SOL</span></div>
               <dl className="mt-6 grid grid-cols-2 gap-4 text-[13.5px]">
-                <div><dt className="text-[#737373]">Automatic claims</dt><dd className="mt-0.5 text-[18px] font-semibold text-[#090B0E]">{ready.runs}</dd></div>
+                <div><dt className="text-[#737373]">Claims</dt><dd className="mt-0.5 text-[18px] font-semibold text-[#090B0E]">{ready.runs}</dd></div>
                 <div><dt className="text-[#737373]">Transactions</dt><dd className="mt-0.5 text-[18px] font-semibold text-[#090B0E]">{ready.stats.transactions}</dd></div>
                 <div className="col-span-2"><dt className="text-[#737373]">Last claim</dt><dd className="mt-0.5 font-medium text-[#090B0E]">{ready.last ? dateFmt(new Date(ready.last).getTime(), true) : "None yet"}</dd></div>
               </dl>
