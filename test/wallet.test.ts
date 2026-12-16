@@ -97,3 +97,60 @@ test("a wallet that alters the message or skips signing is rejected", async () =
   const short = fixture(() => []);
   await assert.rejects(signTransactions(short, account, [tx]), WalletError);
 });
+
+// Builds a one-signature v0 message: [payer, ...others], readonly programs last.
+function message(keys: Uint8Array[], instructions: { program: number; accounts: number[]; data: number[] }[]) {
+  return Buffer.concat([
+    Buffer.from([1]),
+    Buffer.alloc(64),
+    Buffer.from([0x80, 1, 0, keys.length - 1, keys.length]),
+    ...keys,
+    Buffer.alloc(32, 19),
+    Buffer.from([instructions.length]),
+    ...instructions.map(({ program, accounts, data }) =>
+      Buffer.from([program, accounts.length, ...accounts, data.length, ...data]),
+    ),
+    Buffer.from([0]),
+  ]);
+}
+
+test("a wallet may add its own Lighthouse guard, but nothing else", async () => {
+  const program = new Uint8Array(32).fill(30);
+  const lighthouse = bs58.decode("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95");
+  const other = new Uint8Array(32).fill(31);
+  const original = message([publicKey, program], [{ program: 1, accounts: [0], data: [4, 2] }]);
+  const tx = original.toString("base64");
+
+  // Guards before and after, as Phantom adds them: accepted.
+  const guarded = message(
+    [publicKey, program, lighthouse],
+    [
+      { program: 2, accounts: [0], data: [1] },
+      { program: 1, accounts: [0], data: [4, 2] },
+      { program: 2, accounts: [0], data: [2] },
+    ],
+  );
+  const withGuard = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(guarded.fill(7, 1, 65)) })));
+  assert.equal((await signTransactions(withGuard, account, [tx])).length, 1);
+
+  // Any other added program is rejected.
+  const extra = message(
+    [publicKey, program, other],
+    [{ program: 1, accounts: [0], data: [4, 2] }, { program: 2, accounts: [0], data: [1] }],
+  );
+  const foreign = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(extra.fill(7, 1, 65)) })));
+  await assert.rejects(signTransactions(foreign, account, [tx]), WalletError);
+
+  // A guard cannot hide a changed feeOS instruction.
+  const changed = message(
+    [publicKey, program, lighthouse],
+    [{ program: 1, accounts: [0], data: [4, 3] }, { program: 2, accounts: [0], data: [1] }],
+  );
+  const tampered = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(changed.fill(7, 1, 65)) })));
+  await assert.rejects(signTransactions(tampered, account, [tx]), WalletError);
+
+  // A missing feeOS instruction is rejected.
+  const dropped = message([publicKey, program, lighthouse], [{ program: 2, accounts: [0], data: [1] }]);
+  const missing = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(dropped.fill(7, 1, 65)) })));
+  await assert.rejects(signTransactions(missing, account, [tx]), WalletError);
+});

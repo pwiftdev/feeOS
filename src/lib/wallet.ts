@@ -208,7 +208,102 @@ export function readUnsignedTransaction(base64: string, payer: string) {
   return bytes;
 }
 
-// Signs every transaction in one wallet prompt and checks the wallet changed nothing but the signature.
+// Programs a wallet may add on its own. Lighthouse guards (added by Phantom and Solflare) only
+// assert account state and cannot move funds; compute budget instructions only set the fee.
+const LIGHTHOUSE = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+
+interface ParsedMessage {
+  signers: number;
+  keys: string[];
+  blockhash: string;
+  instructions: { program: string; accounts: string[]; data: string }[];
+  lookups: string;
+}
+
+function shortvec(bytes: Uint8Array, at: number): [number, number] {
+  let value = 0;
+  for (let i = 0; i < 3; i++) {
+    const byte = bytes[at + i];
+    if (byte === undefined) throw new Error("truncated");
+    value |= (byte & 0x7f) << (7 * i);
+    if ((byte & 0x80) === 0) return [value, at + i + 1];
+  }
+  throw new Error("invalid length");
+}
+
+// Reads a v0 message (the bytes after the signatures) into comparable parts.
+export function parseV0Message(bytes: Uint8Array, start: number): ParsedMessage {
+  let at = start;
+  if (bytes[at++] !== 0x80) throw new Error("not v0");
+  const signers = bytes[at];
+  at += 3;
+  let count: number;
+  [count, at] = shortvec(bytes, at);
+  const keys: string[] = [];
+  for (let i = 0; i < count; i++, at += 32) {
+    if (at + 32 > bytes.length) throw new Error("truncated");
+    keys.push(bs58.encode(bytes.slice(at, at + 32)));
+  }
+  const blockhash = bs58.encode(bytes.slice(at, at + 32));
+  at += 32;
+  let instructionCount: number;
+  [instructionCount, at] = shortvec(bytes, at);
+  const instructions: ParsedMessage["instructions"] = [];
+  for (let i = 0; i < instructionCount; i++) {
+    const program = bytes[at++];
+    let accountCount: number;
+    [accountCount, at] = shortvec(bytes, at);
+    const accounts = Array.from(bytes.slice(at, at + accountCount), (index) => keys[index] ?? `lookup:${index}`);
+    at += accountCount;
+    let dataLength: number;
+    [dataLength, at] = shortvec(bytes, at);
+    if (at + dataLength > bytes.length || keys[program] === undefined) throw new Error("truncated");
+    const data = Array.from(bytes.slice(at, at + dataLength), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    at += dataLength;
+    instructions.push({ program: keys[program], accounts, data });
+  }
+  const lookups = Array.from(bytes.slice(at), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { signers, keys, blockhash, instructions, lookups };
+}
+
+// True when `signed` is the transaction feeOS built, signed, plus at most the guard or fee
+// instructions a wallet adds. Every feeOS instruction must be unchanged, in the same order.
+export function sameTransaction(original: Uint8Array, signed: Uint8Array) {
+  if (original.slice(65).every((byte, i) => byte === signed[65 + i]) && signed.length === original.length) return true;
+  try {
+    const before = parseV0Message(original, 65);
+    const after = parseV0Message(signed, 65);
+    // Instructions that use lookup tables cannot be compared by key; they must match exactly.
+    if (before.lookups !== "00" || after.lookups !== "00") return false;
+    if (
+      after.signers !== before.signers ||
+      after.keys[0] !== before.keys[0] ||
+      after.blockhash !== before.blockhash ||
+      before.keys.slice(0, before.signers).some((key, index) => after.keys[index] !== key)
+    )
+      return false;
+    const hadBudget = before.instructions.some((instruction) => instruction.program === COMPUTE_BUDGET);
+    const kept = after.instructions.filter(
+      (instruction) =>
+        instruction.program !== LIGHTHOUSE && (hadBudget || instruction.program !== COMPUTE_BUDGET),
+    );
+    return (
+      kept.length === before.instructions.length &&
+      kept.every(
+        (instruction, index) =>
+          instruction.program === before.instructions[index].program &&
+          instruction.data === before.instructions[index].data &&
+          instruction.accounts.join(",") === before.instructions[index].accounts.join(","),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Signs every transaction in one wallet prompt and checks the wallet changed nothing but the signature
+// and the guard instructions it may add for its own protection.
 export async function signTransactions(
   wallet: SolanaWallet,
   account: SolanaAccount,
@@ -226,14 +321,22 @@ export async function signTransactions(
   return results.map(({ signedTransaction }, index) => {
     const original = packets[index];
     if (
-      signedTransaction.length !== original.length ||
+      signedTransaction.length > 1232 ||
       signedTransaction[0] !== 1 ||
-      !original.slice(65).every((byte, i) => byte === signedTransaction[65 + i]) ||
-      signedTransaction.slice(1, 65).every((byte) => byte === 0)
-    )
+      signedTransaction.slice(1, 65).every((byte) => byte === 0) ||
+      !sameTransaction(original, signedTransaction)
+    ) {
+      try {
+        const sent = parseV0Message(original, 65).instructions.map((item) => item.program);
+        const back = parseV0Message(signedTransaction, 65).instructions.map((item) => item.program);
+        console.warn("feeOS: wallet changed a transaction", { sent, back });
+      } catch {
+        console.warn("feeOS: wallet returned an unreadable transaction");
+      }
       throw new WalletError(
         "Your wallet changed a transaction before signing it. Nothing was sent; try again or use another wallet.",
       );
+    }
     return toBase64(signedTransaction);
   });
 }
