@@ -1,5 +1,6 @@
 "use client";
 
+import { ContractAddress } from "./ContractAddress";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useMotionValueEvent, useScroll, useTransform, animate, useInView } from "framer-motion";
@@ -99,6 +100,7 @@ function HeroContent({ onExplore }: { onExplore: () => void }) {
           Explore the flow
           <ArrowDown className="size-4 transition-transform duration-300 group-hover:translate-y-0.5" />
         </button>
+        <div className="flex basis-full justify-center pt-2"><ContractAddress /></div>
       </motion.div>
     </div>
   );

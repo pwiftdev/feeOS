@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Plus } from "lucide-react";
 import { LogoMark } from "@/components/ui";
 import { RiverCanvas, RiverFallback } from "./river/RiverCanvas";
+import { ContractAddress } from "./ContractAddress";
 import { useNear } from "./useNear";
 import { cn } from "@/lib/format";
 
@@ -239,6 +240,7 @@ export function FinalCta() {
             Launch App
             <ArrowUpRight className="size-[18px] transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
+          <div className="mt-5 flex justify-center"><ContractAddress /></div>
         </motion.div>
       </div>
     </section>
@@ -267,6 +269,7 @@ export function Footer() {
             <span className="text-[22px] font-semibold tracking-[-0.04em]">feeOS</span>
           </Link>
           <p className="mt-4 text-[15px] text-white/55">Turning fees into flows.</p>
+          <ContractAddress className="mt-5" />
         </div>
         <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-8">
           {COLS.map((c) => (
