@@ -6,6 +6,7 @@ import { ApiError, needAddress } from "../api/http.ts";
 import { planPumpFeeSetup } from "../pump/fees.ts";
 import { inspectPumpProject, requireProjectWallet } from "../pump/project.ts";
 import { feeSetupState } from "../pump/setup-state.ts";
+import { retryStaleRpc } from "../solana/retry.ts";
 import { verifyEd25519Signature } from "../solana/signatures.ts";
 import { automationPolicy, FUNDING_LAMPORTS } from "./policy.ts";
 import { automationStore, type Deployment } from "./store.ts";
@@ -53,7 +54,9 @@ export function automationEnrollment(pool: Pool, connection: Connection, wallets
     return row;
   }
 
-  async function chainState(row: Deployment) {
+  const chainState = (row: Deployment) => retryStaleRpc(() => readChainState(row));
+
+  async function readChainState(row: Deployment) {
     const wallet = needAddress(row.projectWallet);
     const chain = await inspectPumpProject(connection, needAddress(row.mint));
     if (!chain.quote.mint.equals(NATIVE_MINT))
@@ -166,7 +169,8 @@ export function automationEnrollment(pool: Pool, connection: Connection, wallets
       const { row, state } = await setup(owner, mint, step);
       if (step === "lock" && confirmedWallet !== row.projectWallet)
         throw new ApiError(400, "confirm_revenue_wallet");
-      const plan = await planPumpFeeSetup(connection, needAddress(mint), needAddress(owner), state.wallet, step, state.chain.stateSlot);
+      const plan = await retryStaleRpc(() =>
+        planPumpFeeSetup(connection, needAddress(mint), needAddress(owner), state.wallet, step, state.chain.stateSlot));
       const tx = VersionedTransaction.deserialize(Buffer.from(plan.unsignedTransactionBase64, "base64"));
       if (!(await store.saveSetupMessage(mint, step, Buffer.from(tx.message.serialize()).toString("base64"), plan.lastValidBlockHeight)))
         throw new ApiError(409, "automation_setup_changed");

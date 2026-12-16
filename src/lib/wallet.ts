@@ -267,8 +267,8 @@ export function parseV0Message(bytes: Uint8Array, start: number): ParsedMessage 
   return { signers, keys, blockhash, instructions, lookups };
 }
 
-// True when `signed` is the transaction feeOS built, signed, plus at most the guard or fee
-// instructions a wallet adds. Every feeOS instruction must be unchanged, in the same order.
+// True when `signed` is the transaction feeOS built, signed, with at most the guard and fee
+// settings a wallet adds or rewrites. Every other feeOS instruction must be unchanged, in order.
 export function sameTransaction(original: Uint8Array, signed: Uint8Array) {
   if (original.slice(65).every((byte, i) => byte === signed[65 + i]) && signed.length === original.length) return true;
   try {
@@ -283,18 +283,18 @@ export function sameTransaction(original: Uint8Array, signed: Uint8Array) {
       before.keys.slice(0, before.signers).some((key, index) => after.keys[index] !== key)
     )
       return false;
-    const hadBudget = before.instructions.some((instruction) => instruction.program === COMPUTE_BUDGET);
-    const kept = after.instructions.filter(
-      (instruction) =>
-        instruction.program !== LIGHTHOUSE && (hadBudget || instruction.program !== COMPUTE_BUDGET),
-    );
+    // Compute budget instructions only set the compute limit and priority fee, which wallets
+    // routinely rewrite for the user. Lighthouse guards only assert state. Neither can move funds.
+    const wallets = new Set([LIGHTHOUSE, COMPUTE_BUDGET]);
+    const kept = after.instructions.filter((instruction) => !wallets.has(instruction.program));
+    const expected = before.instructions.filter((instruction) => instruction.program !== COMPUTE_BUDGET);
     return (
-      kept.length === before.instructions.length &&
+      kept.length === expected.length &&
       kept.every(
         (instruction, index) =>
-          instruction.program === before.instructions[index].program &&
-          instruction.data === before.instructions[index].data &&
-          instruction.accounts.join(",") === before.instructions[index].accounts.join(","),
+          instruction.program === expected[index].program &&
+          instruction.data === expected[index].data &&
+          instruction.accounts.join(",") === expected[index].accounts.join(","),
       )
     );
   } catch {

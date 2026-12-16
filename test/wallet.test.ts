@@ -154,3 +154,29 @@ test("a wallet may add its own Lighthouse guard, but nothing else", async () => 
   const missing = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(dropped.fill(7, 1, 65)) })));
   await assert.rejects(signTransactions(missing, account, [tx]), WalletError);
 });
+
+test("a wallet may rewrite the compute budget, but still not the instructions feeOS built", async () => {
+  const program = new Uint8Array(32).fill(30);
+  const budget = bs58.decode("ComputeBudget111111111111111111111111111111");
+  const original = message(
+    [publicKey, budget, program],
+    [{ program: 1, accounts: [], data: [2, 1, 0, 0, 0] }, { program: 2, accounts: [0], data: [9, 9] }],
+  );
+  const tx = original.toString("base64");
+  const rewritten = message(
+    [publicKey, budget, program],
+    [
+      { program: 1, accounts: [], data: [2, 9, 9, 9, 9] },
+      { program: 1, accounts: [], data: [3, 5, 0, 0, 0, 0, 0, 0, 0] },
+      { program: 2, accounts: [0], data: [9, 9] },
+    ],
+  );
+  const adjusts = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(rewritten.fill(7, 1, 65)) })));
+  assert.equal((await signTransactions(adjusts, account, [tx])).length, 1);
+  const tampered = message(
+    [publicKey, budget, program],
+    [{ program: 1, accounts: [], data: [2, 1, 0, 0, 0] }, { program: 2, accounts: [0], data: [9, 8] }],
+  );
+  const bad = fixture((...inputs) => inputs.map(() => ({ signedTransaction: Uint8Array.from(tampered.fill(7, 1, 65)) })));
+  await assert.rejects(signTransactions(bad, account, [tx]), WalletError);
+});
