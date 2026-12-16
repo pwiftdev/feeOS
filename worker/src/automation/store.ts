@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { SignedAttempt, TransactionJournal } from "../solana/recovery.ts";
-import type { WalletLeg } from "./policy.ts";
+import type { Leg } from "../router/legs.ts";
 
 export type DeploymentState = "setup" | "active" | "blocked" | "cancelled";
 export type LegCarry = Record<string, string>;
@@ -14,7 +14,7 @@ export interface Deployment {
   keyVersion: number;
   flowVersion: number;
   trialRun: string;
-  legs: WalletLeg[];
+  legs: Leg[];
   minimumClaimLamports: string;
   maximumPayoutLamports: string;
   feeReserveLamports: string;
@@ -437,7 +437,7 @@ export function automationStore(pool: Pool) {
       );
       requireOne(rowCount);
     },
-    journal<Operation extends { phase: "claim" | "payout" | "refund"; allocatedLamports?: string; priorCarry?: LegCarry }>(
+    journal<Operation extends { phase: "claim" | "payout" | "leg" | "refund"; allocatedLamports?: string; priorCarry?: LegCarry }>(
       mint: string,
     ): TransactionJournal<Operation, { lamports: string }> {
       const validLease = `${held} AND state IN ('active', 'cancelled')`;
@@ -467,6 +467,7 @@ export function automationStore(pool: Pool) {
                  AND CASE $7
                    WHEN 'claim' THEN state = 'active' AND credit_lamports < minimum_claim_lamports
                    WHEN 'payout' THEN state = 'active' AND credit_lamports >= $8::bigint AND leg_carry = $9::jsonb
+                   WHEN 'leg' THEN state = 'active' AND leg_carry = $9::jsonb
                    WHEN 'refund' THEN state = 'cancelled' AND refunded_at IS NULL
                    ELSE false END
                FOR UPDATE
@@ -516,7 +517,7 @@ export function automationStore(pool: Pool) {
                  WHEN settled.phase = 'claim' THEN a.credit_lamports + $5::bigint
                  WHEN settled.phase = 'payout' THEN a.credit_lamports - $5::bigint
                  ELSE a.credit_lamports END,
-               leg_carry = CASE WHEN $4 = 'finalized' AND settled.phase = 'payout'
+               leg_carry = CASE WHEN $4 = 'finalized' AND settled.phase IN ('payout', 'leg')
                  THEN COALESCE(settled."nextCarry", '{}'::jsonb) ELSE a.leg_carry END,
                last_payout_at = CASE WHEN $4 = 'finalized' AND settled.phase = 'payout'
                  THEN clock_timestamp() ELSE a.last_payout_at END,

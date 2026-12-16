@@ -90,9 +90,15 @@ function AutomationWorkspace() {
   const nextStep = setup?.nextStep;
   const claimThreshold = thresholdAmount(threshold);
   const trialFlow = flow?.mint === mint ? flow : null;
-  const supportsAutomation = trialFlow && trialFlow.legs.length <= 5 &&
-    trialFlow.legs.every((leg) => leg.type === "wallet") &&
-    trialFlow.legs.reduce((sum, leg) => sum + leg.bps, 0) === 10_000;
+  // Every destination runs autonomously; an unassigned remainder is paid to the creator.
+  const supportsAutomation = !!trialFlow && trialFlow.legs.length > 0;
+  const assignedBps = trialFlow?.legs.reduce((sum, leg) => sum + leg.bps, 0) ?? 0;
+  const flowSummary = trialFlow
+    ? [
+        ...trialFlow.legs.map((leg) => `${"label" in leg && leg.type === "wallet" ? leg.label : LEG_META[leg.type].name} ${leg.bps / 100}%`),
+        ...(assignedBps < 10_000 ? [`you ${(10_000 - assignedBps) / 100}%`] : []),
+      ].join(" · ")
+    : "";
   const active = deployment?.state === "active";
   const stages = [
     { label: "Trial run", done: !!trial || (!!deployment && !restartable), hint: "Simulate, then run once with your wallet" },
@@ -102,8 +108,6 @@ function AutomationWorkspace() {
     { label: "Deployed", done: active, hint: "Locked. Runs on its own from here" },
   ];
   const current = Math.max(0, stages.findIndex((stage) => !stage.done));
-  const blockers = Array.from(new Set((trialFlow?.legs ?? []).filter((leg) => leg.type !== "wallet").map((leg) => LEG_META[leg.type].name)));
-  const blockerText = blockers.length > 1 ? `${blockers.slice(0, -1).join(", ")} and ${blockers[blockers.length - 1]}` : blockers[0] ?? "";
   const mints = Array.from(new Set([...(flow ? [flow.mint] : []), ...deployments.map((item) => item.mint)]));
 
   return (
@@ -167,20 +171,14 @@ function AutomationWorkspace() {
           <p className="mt-1 text-[13px] text-muted">feeOS checks three things before it creates a project wallet for {trialFlow?.name || "your coin"}.</p>
           <ul className="mt-5 divide-y divide-line rounded-[14px] border border-line">
             <Check
-              ok={!!supportsAutomation}
-              title="Your flow only pays SOL wallets"
+              ok={supportsAutomation}
+              title={supportsAutomation ? "The worker runs every step of your flow" : "Save a flow"}
               body={
                 supportsAutomation
-                  ? `${trialFlow!.legs.length} wallet destination${trialFlow!.legs.length > 1 ? "s" : ""} sharing 100% of each claim.`
-                  : !trialFlow
-                    ? "Save a flow in Flow Studio first."
-                    : blockers.length
-                      ? `For now the worker can only pay SOL wallets. ${blockerText} still need${blockers.length > 1 ? "" : "s"} a run you sign yourself.`
-                      : trialFlow.legs.length > 5
-                        ? "Use at most five wallet destinations."
-                        : "Assign the full 100% to your wallets, so nothing is left over."
+                  ? `${flowSummary}. Buybacks, swaps, liquidity and holder rewards run on their own, each simulated before it is sent.`
+                  : "Save a flow for this coin in Flow Studio first."
               }
-              action={!supportsAutomation && <Link href="/flow"><Button size="sm">Edit in Flow Studio</Button></Link>}
+              action={!supportsAutomation && <Link href="/flow"><Button size="sm">Open Flow Studio</Button></Link>}
             />
             <Check
               ok={!!trial}

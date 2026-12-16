@@ -10,6 +10,7 @@ import {
   verifyAutomationOutcome,
 } from "./engine-solana.ts";
 import { advanceAutomationStep, type AutomationStepResult } from "./engine.ts";
+import { readyActionLeg } from "./legs.ts";
 import type { AutomationStore, Deployment } from "./store.ts";
 
 // Surplus below this stays as gas; avoids sweeping dust on every tick.
@@ -132,6 +133,10 @@ export async function runAutomationTick(
           job = toJob(fresh, "claim", verifiedSlot);
         }
       }
+
+      // Spend action-leg buckets (buyback, USDC, liquidity, holder rewards) first, one per tick.
+      const leg = readyActionLeg(fresh, now());
+      if (leg) return { ...job, phase: "leg", leg };
 
       const credit = BigInt(fresh.creditLamports);
       const lastPayout = (fresh.lastPayoutAt ?? fresh.activatedAt)?.getTime() ?? now();

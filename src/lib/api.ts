@@ -166,7 +166,6 @@ const errors: Record<string, string> = {
   automation_setup_expired: "The unsigned setup expired. Check status and prepare it again.",
   automation_trial_required: "Simulate and complete a real run of the current saved version. Wait for it to finalize.",
   automation_unavailable: "Permanent deployment is currently unavailable.",
-  automation_wallet_splits_only: "Permanent deployment requires 100% split between one to five SOL wallet destinations.",
   automation_worker_unavailable: "The automation worker is offline. Wait before funding or redirecting fees.",
   fee_route_unverified: "Pump has yet to finalize the fee redirect to this project wallet.",
   invalid_automation_threshold: "The claim threshold must be between 0.002 and 1 SOL, with at least 0.001 SOL per destination.",

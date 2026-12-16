@@ -46,10 +46,14 @@ export async function prepareUnsignedTransaction(
   }
   if (bytes.length > 1232)
     throw new Error("Solana transaction does not fit in one packet");
+  // The simulation checks what the programs would do. RPC nodes behind a load balancer may not
+  // have seen the fresh blockhash yet, so the simulation uses its own; the stored transaction
+  // keeps the real one.
   const { value } = await connection.simulateTransaction(transaction, {
     commitment: "confirmed",
     minContextSlot,
     sigVerify: false,
+    replaceRecentBlockhash: true,
   });
   if (value.err)
     throw new Error(

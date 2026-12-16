@@ -14,17 +14,12 @@ import {
 import { verifyPayoutOutcome, verifySignedPayout } from "../payouts/receipt.ts";
 import { planPumpFeeClaim } from "../pump/fees.ts";
 import { readPumpFeeReceipt } from "../pump/receipts.ts";
-import type { Leg } from "../router/legs.ts";
+import { TOTAL_BPS, type Leg } from "../router/legs.ts";
+import { actionLegFor, buildActionLeg, deferLeg, LEG_RENT_BUFFER_LAMPORTS, legKey, LegUnavailable } from "./legs.ts";
 import { makeSolanaTransactionChain } from "../solana/chain.ts";
 import type { SignedAttempt } from "../solana/recovery.ts";
 import { verifyEd25519Signature } from "../solana/signatures.ts";
 import { prepareUnsignedTransaction } from "../solana/unsigned-transaction.ts";
-import {
-  allocateWorkflow,
-  checkedAsset,
-  checkedRecipients,
-  makeCompiledPlan,
-} from "../workflows/plan.ts";
 
 export type LegCarry = Record<string, string>;
 
@@ -51,8 +46,10 @@ export interface AutomationJob {
   feeReserveLamports: string;
   creditLamports: string;
   legCarry?: LegCarry;
-  phase: "claim" | "payout" | "refund";
+  phase: "claim" | "payout" | "leg" | "refund";
   payout?: PayoutPlan;
+  // For the leg phase: the action leg's carry key and the lamports this transaction spends.
+  leg?: { key: string; lamports: string };
 }
 
 export interface AutomationOperation {
@@ -66,6 +63,7 @@ export interface AutomationOperation {
   allocatedLamports?: string;
   priorCarry?: LegCarry;
   nextCarry?: LegCarry;
+  legKey?: string;
 }
 
 export const LAMPORTS_PER_SIGNATURE = 5_000n;
@@ -135,7 +133,7 @@ export function verifyAutomationEffect(
 ): AutomationEffect {
   if (operation.phase === "payout")
     return { lamports: operation.allocatedLamports ?? operation.payoutLamports };
-  if (operation.phase === "refund")
+  if (operation.phase === "refund" || operation.phase === "leg")
     return { lamports: operation.payoutLamports };
 
   const credit = readAutomationClaimCredit(transaction, operation);
@@ -206,65 +204,89 @@ export function verifyAutomationExternalCredit(
   return credit;
 }
 
-function payoutRecipients(job: Pick<AutomationJob, "mint" | "legs" | "projectWallet">) {
-  const asset = checkedAsset({
-    projectMint: job.mint,
-    quoteMint: sol.mint,
-    quoteTokenProgram: sol.tokenProgram,
-    quoteDecimals: sol.decimals,
-  });
-  const recipients = checkedRecipients(
-    job.legs.map((leg) => {
-      if (leg.type !== "wallet")
-        throw new Error("This automation supports only SOL wallet payouts");
-      return { address: leg.address, basisPoints: leg.bps };
-    }),
-    asset,
-    job.projectWallet,
-  );
-  return makeCompiledPlan(asset, recipients);
+interface Share {
+  key: string;
+  // Wallet shares are paid by the payout transaction; action shares fill a bucket that a leg
+  // transaction spends later.
+  wallet: boolean;
+  bps: number;
+}
+
+// Every leg of the locked flow, plus the unassigned remainder, which belongs to the creator
+// (a manual run keeps it in the creator wallet).
+export function payoutShares(job: Pick<AutomationJob, "legs" | "owner" | "projectWallet" | "mint">): Share[] {
+  const shares: Share[] = [];
+  const seen = new Set<string>();
+  let assigned = 0;
+  for (const leg of job.legs) {
+    const key = legKey(leg);
+    if (seen.has(key)) throw new Error("Automation legs repeat a destination");
+    seen.add(key);
+    if (leg.type === "wallet" && [job.projectWallet, job.mint, job.owner].includes(leg.address))
+      throw new Error("Automation pays an invalid wallet");
+    if (!Number.isInteger(leg.bps) || leg.bps < 1) throw new Error("Automation leg has an invalid share");
+    assigned += leg.bps;
+    shares.push({ key, wallet: leg.type === "wallet", bps: leg.bps });
+  }
+  if (!shares.length || assigned > TOTAL_BPS) throw new Error("Automation legs exceed the full split");
+  if (assigned < TOTAL_BPS) shares.push({ key: job.owner, wallet: true, bps: TOTAL_BPS - assigned });
+  return shares;
+}
+
+// Deterministic integer split of `amount`. Rounding dust goes to the largest share.
+export function splitShares(shares: readonly Share[], amount: bigint) {
+  const out = new Map<string, bigint>();
+  let given = 0n;
+  let largest = shares[0];
+  for (const share of shares) {
+    const value = (amount * BigInt(share.bps)) / BigInt(TOTAL_BPS);
+    out.set(share.key, value);
+    given += value;
+    if (share.bps > largest.bps) largest = share;
+  }
+  out.set(largest.key, out.get(largest.key)! + amount - given);
+  return out;
 }
 
 function carryTotal(carry: LegCarry | undefined) {
   return Object.values(carry ?? {}).reduce((sum, value) => sum + safeUnsigned(value), 0n);
 }
 
-// Pure payout planning. Never stalls: legs that cannot receive a sub-rent amount yet carry it
-// forward, and if network fees have drained the gas reserve the allocation tops it up first.
+// Pure payout planning. Never stalls: wallets that cannot receive a sub-rent amount yet carry it
+// forward, action legs always carry into their bucket, and if network fees have drained the gas
+// reserve the allocation tops it up first.
 export function planAutomationPayout(input: {
-  job: Pick<AutomationJob, "mint" | "legs" | "projectWallet" | "creditLamports" | "legCarry" | "maximumPayoutLamports" | "feeReserveLamports">;
+  job: Pick<AutomationJob, "mint" | "owner" | "legs" | "projectWallet" | "creditLamports" | "legCarry" | "maximumPayoutLamports" | "feeReserveLamports">;
   balance: bigint;
   rent: bigint;
   fee: bigint;
   existing: ReadonlySet<string>;
 }): PayoutPlan {
   const { job, balance, rent, fee, existing } = input;
-  const recipients = payoutRecipients(job);
+  const shares = payoutShares(job);
   const credit = safeUnsigned(job.creditLamports);
   const maximum = safeUnsigned(job.maximumPayoutLamports);
   const reserve = safeUnsigned(job.feeReserveLamports);
   const minimumBalance = rent > reserve ? rent : reserve;
   const priorCarry: LegCarry = {};
-  for (const [address, value] of Object.entries(job.legCarry ?? {}))
-    if (safeUnsigned(value) > 0n) priorCarry[address] = value;
+  for (const [key, value] of Object.entries(job.legCarry ?? {}))
+    if (safeUnsigned(value) > 0n) priorCarry[key] = value;
   const carried = carryTotal(priorCarry);
-  for (const address of Object.keys(priorCarry))
-    if (!recipients.recipients.some((recipient) => recipient.address === address))
+  for (const key of Object.keys(priorCarry))
+    if (!shares.some((share) => share.key === key))
       throw new Error("Carried payout belongs to an unknown leg");
   const allocated = credit < maximum ? credit : maximum;
   const gasBefore = balance - credit - carried;
 
   const attempt = (topup: bigint) => {
-    const shares = allocated - topup > 0n
-      ? allocateWorkflow(recipients, allocated - topup)
-      : recipients.recipients.map(({ address }) => ({ address, amountBaseUnits: "0" }));
+    const amounts = allocated - topup > 0n ? splitShares(shares, allocated - topup) : new Map<string, bigint>();
     const transfers: PayoutPlan["transfers"] = [];
     const nextCarry: LegCarry = {};
-    for (const { address, amountBaseUnits } of shares) {
-      const due = BigInt(amountBaseUnits) + safeUnsigned(priorCarry[address] ?? "0");
+    for (const { key, wallet } of shares) {
+      const due = (amounts.get(key) ?? 0n) + safeUnsigned(priorCarry[key] ?? "0");
       if (due === 0n) continue;
-      if (existing.has(address) || due >= rent) transfers.push({ address, lamports: due.toString() });
-      else nextCarry[address] = due.toString();
+      if (wallet && (existing.has(key) || due >= rent)) transfers.push({ address: key, lamports: due.toString() });
+      else nextCarry[key] = due.toString();
     }
     return { transfers, nextCarry };
   };
@@ -324,7 +346,7 @@ export async function inspectAutomationPayout(
   microLamports = DEFAULT_PRIORITY_MICROLAMPORTS,
 ) {
   const { balance, rent } = await walletState(primary, job);
-  const legs = payoutRecipients(job).recipients.map(({ address }) => new PublicKey(address));
+  const legs = payoutShares(job).filter((share) => share.wallet).map(({ key }) => new PublicKey(key));
   const accounts = await primary.getMultipleAccountsInfo(legs, {
     commitment: "finalized",
     minContextSlot: job.verifiedSlot,
@@ -387,7 +409,7 @@ export function createAutomationChain(
         throw new Error("Automation thresholds and reserves must be positive");
 
       const { balance, rent } = await walletState(primary, job);
-      let operation: Pick<AutomationOperation, "payoutLamports" | "allocatedLamports" | "priorCarry" | "nextCarry">;
+      let operation: Pick<AutomationOperation, "payoutLamports" | "allocatedLamports" | "priorCarry" | "nextCarry" | "legKey">;
       let plan: Awaited<ReturnType<typeof prepareUnsignedTransaction>>;
       let expectedFee: bigint;
       if (job.phase === "claim") {
@@ -421,6 +443,49 @@ export function createAutomationChain(
           SystemProgram.transfer({ fromPubkey: wallet, toPubkey: owner, lamports: refund }),
         ], job.verifiedSlot);
         operation = { payoutLamports: refund.toString() };
+      } else if (job.phase === "leg") {
+        const target = job.leg;
+        const leg = target ? actionLegFor(job.legs, target.key) : null;
+        if (!target || !leg) throw new Error("Automation leg is not part of the locked flow");
+        const bucket = safeUnsigned(job.legCarry?.[target.key] ?? "0");
+        const spend = safeUnsigned(target.lamports);
+        if (spend === 0n || spend > bucket || spend > maximum)
+          throw new Error("Automation leg spend exceeds its bucket");
+        const priorCarry: LegCarry = Object.fromEntries(
+          Object.entries(job.legCarry ?? {}).filter(([, value]) => value !== "0"));
+        const nextCarry: LegCarry = { ...priorCarry };
+        if (bucket - spend > 0n) nextCarry[target.key] = (bucket - spend).toString();
+        else delete nextCarry[target.key];
+        try {
+          const built = await buildActionLeg(primary, {
+            mint: job.mint, owner: job.owner, projectWallet: job.projectWallet,
+            leg, lamports: spend, minContextSlot: job.verifiedSlot,
+          });
+          expectedFee = automationNetworkFee(built.units, microLamports);
+          // The spend comes from the bucket. Fees and one-time rent come from the gas reserve.
+          const minimumBalance = rent > reserve ? rent : reserve;
+          // Low gas: let the payout step top the reserve up from new credit before retrying.
+          if (balance - owed < minimumBalance + expectedFee + LEG_RENT_BUFFER_LAMPORTS) {
+            deferLeg(job.mint, target.key);
+            return null;
+          }
+          // Simulated before signing: a leg that would fail on chain is never sent.
+          plan = await prepareUnsignedTransaction(
+            primary, wallet, [...priced(built.units, microLamports), ...built.instructions], job.verifiedSlot,
+          );
+        } catch (error) {
+          if (!(error instanceof LegUnavailable) &&
+            !(error instanceof Error && /simulation failed|does not fit/.test(error.message)))
+            throw error;
+          deferLeg(job.mint, target.key);
+          return null;
+        }
+        operation = {
+          payoutLamports: spend.toString(),
+          priorCarry,
+          nextCarry,
+          legKey: target.key,
+        };
       } else {
         const payout = job.payout ?? await inspectAutomationPayout(primary, job, microLamports);
         if (!payout.transfers.length) return null;
@@ -430,7 +495,7 @@ export function createAutomationChain(
         const allocated = safeUnsigned(payout.allocatedLamports);
         if (allocated > credit || allocated > maximum)
           throw new Error("Automation payout exceeds its verified credit");
-        const recipients = new Set(payoutRecipients(job).recipients.map(({ address }) => address));
+        const recipients = new Set(payoutShares(job).filter((share) => share.wallet).map(({ key }) => key));
         const transfers = payout.transfers.map(({ address, lamports }) => {
           if (!recipients.has(address)) throw new Error("Automation payout targets an unknown leg");
           return { recipient: new PublicKey(address), lamports: safeUnsigned(lamports) };

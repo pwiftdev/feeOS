@@ -342,14 +342,13 @@ function Studio() {
   const saved = !!flow && !draft.dirty;
   const enough = claimable !== null && claimable >= 2_000_000n;
   const locked = !!deployment && deployment.state !== "setup";
-  const walletOnly = draft.parsed.length > 0 && draft.parsed.every((l) => l.type === "wallet");
   const steps = [
     { label: "Design", done: saved, hint: saved ? `Saved as v${flow!.version}` : "Save your flow" },
     { label: "Simulate", done: simulated || !!trial, hint: "Preview the split without signing" },
     { label: "Live run", done: !!trial, hint: trial ? "A real run of this version completed" : "Run it once with your wallet" },
-    { label: "Deploy", done: locked, hint: locked ? "Runs automatically, locked for good" : !walletOnly ? "Deploy supports SOL wallet splits for now" : "Hand it to the feeOS worker" },
+    { label: "Deploy", done: locked, hint: locked ? "Runs automatically, locked for good" : "Hand every step to the feeOS worker" },
   ];
-  const deployReady = saved && !!trial && walletOnly && !locked;
+  const deployReady = saved && !!trial && !locked;
   const runBlock = locked ? "This flow is deployed and runs automatically" : !flow ? "Save your flow first" : draft.dirty ? "Save your changes first" : !enough ? "Runs need at least 0.002 SOL claimable" : null;
   // The single most useful next step, offered inside panels so creators never have to hunt for it.
   const fixable = errors.find((e) => e.target !== "coin" && (e.legId ? `leg:${e.legId}` : "split") !== panel);

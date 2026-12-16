@@ -29,7 +29,7 @@ const STEPS = [
   { icon: <Workflow />, title: "Design the flow", body: "Drag in wallets, buyback & burn, USDC, liquidity or holder rewards." },
   { icon: <Play />, title: "Simulate", body: "Watch your real claimable fees move through the split. Nothing is signed." },
   { icon: <Rocket />, title: "Run it once", body: "Claim and route for real, in transactions your own wallet signs." },
-  { icon: <Repeat2 />, title: "Automate", body: "Deploy a wallet split permanently and the worker runs it whenever fees build up." },
+  { icon: <Repeat2 />, title: "Automate", body: "Deploy your flow permanently and the worker runs every step whenever fees build up." },
 ];
 
 const TOOLS = [

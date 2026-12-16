@@ -67,6 +67,7 @@ async function start() {
         "005_fee_router.sql",
         "006_permanent_automation.sql",
         "007_airdrops.sql",
+        "008_automation_action_legs.sql",
         ...(activationEnabled ? ["002_project_activation.sql"] : []),
       ];
       const installed = await pool

@@ -12,6 +12,7 @@ import {
   Connection,
   Keypair,
   SystemInstruction,
+  SystemProgram,
   TransactionInstruction,
   TransactionMessage,
   VersionedTransaction,
@@ -298,20 +299,21 @@ test("the Solana payout uses verified credit within the cap and leaves enough SO
   assert.equal(toppedUp.operation.allocatedLamports, "10000000");
   walletBalance = 50_000_000;
   assert.equal(await chain.prepare({ ...job, creditLamports: "1" }), null);
-  await assert.rejects(
-    chain.prepare({
-      ...job,
-      legs: [
-        {
-          type: "wallet",
-          label: "Team",
-          address: recipient.publicKey.toBase58(),
-          bps: 9_999,
-        },
-      ],
-    }),
-    /total 100%/,
-  );
+  // A split below 100% pays the unassigned remainder to the creator, as a manual run keeps it.
+  const partial = await chain.prepare({
+    ...job,
+    legs: [{ type: "wallet", label: "Team", address: recipient.publicKey.toBase58(), bps: 9_999 }],
+  });
+  assert.ok(partial);
+  const paid = TransactionMessage.decompile(
+    VersionedTransaction.deserialize(Buffer.from(partial.wire, "base64")).message,
+  ).instructions.filter((instruction) => instruction.programId.equals(SystemProgram.programId))
+    .map((instruction) => SystemInstruction.decodeTransfer(instruction));
+  const team = paid.find(({ toPubkey }) => toPubkey.equals(recipient.publicKey));
+  assert.equal(team?.lamports, 9_999_000n);
+  const creatorShare = paid.find(({ toPubkey }) => toPubkey.equals(owner.publicKey))?.lamports ??
+    BigInt(partial.operation.nextCarry?.[owner.publicKey.toBase58()] ?? "0");
+  assert.equal(creatorShare, 1_000n);
 });
 
 test("a claim credits only matching finalized Pump fees that reached its project wallet", () => {

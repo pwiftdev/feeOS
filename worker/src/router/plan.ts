@@ -50,6 +50,8 @@ export class PlanError extends Error {
 export const MIN_CLAIM_LAMPORTS = 2_000_000n; // 0.002 SOL
 const SLIPPAGE_PCT = 3; // buy and deposit tolerance, in percent
 const PRIORITY_MICRO_LAMPORTS = 20_000;
+export const BUYBACK_UNITS = 400_000;
+export const LIQUIDITY_UNITS = 500_000;
 const bn = (value: bigint) => new BN(value.toString());
 
 export type TxKind = "claim" | "buyback" | "liquidity" | "usdc";
@@ -120,7 +122,8 @@ async function claimTransaction(
 }
 
 // Buys the coin with exactly the leg's SOL budget at most, then burns exactly the bought amount.
-async function buybackTransaction(
+// `creator` is the signing wallet: the creator for manual runs, the project wallet for automation.
+export async function buybackInstructions(
   connection: Connection,
   coin: CoinSummary,
   creator: PublicKey,
@@ -186,9 +189,8 @@ async function buybackTransaction(
       tokenProgram,
     ),
   );
-  const compiled = await compile(connection, creator, [...budget(400_000), ...instructions]);
   return {
-    ...compiled,
+    instructions,
     details: {
       maxSpendLamports: lamports.toString(),
       burnBaseUnits: tokens.toString(),
@@ -196,6 +198,17 @@ async function buybackTransaction(
       venue: coin.graduated ? "PumpSwap" : "Pump.fun bonding curve",
     },
   };
+}
+
+async function buybackTransaction(
+  connection: Connection,
+  coin: CoinSummary,
+  creator: PublicKey,
+  lamports: bigint,
+) {
+  const { instructions, details } = await buybackInstructions(connection, coin, creator, lamports);
+  const compiled = await compile(connection, creator, [...budget(BUYBACK_UNITS), ...instructions]);
+  return { ...compiled, details };
 }
 
 function ammPricing(state: SwapSolanaState) {
@@ -234,8 +247,8 @@ function sizeAmmBuy(state: SwapSolanaState, lamports: bigint) {
 }
 
 // Spends at most the leg's SOL: buys the coin for one side, deposits both sides into
-// the coin's canonical PumpSwap pool, and leaves the LP tokens in the creator wallet.
-async function liquidityTransaction(
+// the coin's canonical PumpSwap pool, and leaves the LP tokens in the signing wallet.
+export async function liquidityInstructions(
   connection: Connection,
   coin: CoinSummary,
   creator: PublicKey,
@@ -269,12 +282,10 @@ async function liquidityTransaction(
           deposit.maxQuote,
         )),
       ];
-      const compiled = await compile(connection, creator, [
-        ...budget(500_000),
-        ...instructions,
-      ]);
       return {
-        ...compiled,
+        instructions,
+        lpMint: liquidity.pool.lpMint,
+        lpTokens: BigInt(deposit.lpToken.toString()),
         details: {
           maxSpendLamports: total.toString(),
           lpTokens: deposit.lpToken.toString(),
@@ -286,6 +297,17 @@ async function liquidityTransaction(
     depositQuote = (depositQuote * lamports * 98n) / (total * 100n);
   }
   throw new PlanError("buy_over_budget", "Could not size the deposit; try again");
+}
+
+async function liquidityTransaction(
+  connection: Connection,
+  coin: CoinSummary,
+  creator: PublicKey,
+  lamports: bigint,
+) {
+  const { instructions, details } = await liquidityInstructions(connection, coin, creator, lamports);
+  const compiled = await compile(connection, creator, [...budget(LIQUIDITY_UNITS), ...instructions]);
+  return { ...compiled, details };
 }
 
 async function usdcTransaction(
@@ -336,7 +358,7 @@ async function usdcTransaction(
   };
 }
 
-async function mintInfo(connection: Connection, mint: PublicKey) {
+export async function mintInfo(connection: Connection, mint: PublicKey) {
   const info = await connection.getAccountInfo(mint, "confirmed");
   if (!info) throw new PlanError("unverified_mint", "Coin mint not found");
   const decoded = await getMint(connection, mint, "confirmed", info.owner);

@@ -298,6 +298,7 @@ async function fixture(quote = customQuote, reverse = false) {
         commitment: "confirmed",
         minContextSlot: 101,
         sigVerify: false,
+        replaceRecentBlockhash: true,
       });
       assert(tx.signatures.every((value) => value.every((byte) => byte === 0)));
       controls.simulated++;

@@ -59,6 +59,8 @@ export async function jupiterSwapToUsdc(input: {
   lamports: bigint;
   destination: PublicKey;
   slippageBps: number;
+  // Compact routes for transactions that must compile without address lookup tables.
+  compact?: boolean;
 }) {
   const query = new URLSearchParams({
     inputMint: SOL_MINT,
@@ -66,7 +68,8 @@ export async function jupiterSwapToUsdc(input: {
     amount: input.lamports.toString(),
     slippageBps: String(input.slippageBps),
     restrictIntermediateTokens: "true",
-    maxAccounts: "40",
+    maxAccounts: input.compact ? "20" : "40",
+    ...(input.compact && { onlyDirectRoutes: "true" }),
   });
   const quote = await call(`${base()}/quote?${query}`);
   if (

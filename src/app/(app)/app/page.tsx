@@ -34,7 +34,7 @@ function Metric({ icon, label, value, decimals = 2, unit, foot, accent }: { icon
   );
 }
 
-function PathStrip({ version, ran, walletOnly, deployment }: { version: number; ran: boolean; walletOnly: boolean; deployment: Automation | null }) {
+function PathStrip({ version, ran, deployment }: { version: number; ran: boolean; deployment: Automation | null }) {
   const active = deployment?.state === "active";
   const inSetup = deployment?.state === "setup";
   const steps = [
@@ -48,9 +48,7 @@ function PathStrip({ version, ran, walletOnly, deployment }: { version: number; 
       ? { href: "/automation", text: "Finish deployment" }
       : !ran
         ? { href: "/flow", text: "Simulate and run it once" }
-        : walletOnly
-          ? { href: "/automation", text: "Deploy permanently" }
-          : { href: "/automation", text: "See what automation needs" };
+        : { href: "/automation", text: "Deploy permanently" };
   return (
     <div className="mt-4 card px-5 py-3.5 flex flex-wrap items-center gap-x-2 gap-y-3">
       {steps.map((st, i) => (
@@ -159,7 +157,6 @@ export default function OverviewPage() {
       <PathStrip
         version={flow.version}
         ran={runs?.some((r) => r.mint === flow.mint && r.flowVersion === flow.version && r.status === "completed") ?? false}
-        walletOnly={flow.legs.every((l) => l.type === "wallet")}
         deployment={deployment}
       />
 
