@@ -1,4 +1,4 @@
-import { automationRuns } from "../automation/history.ts";
+import { automationRuns, automationTotals } from "../automation/history.ts";
 import { sameAfterWalletAdjustments } from "../solana/wallet-adjustments.ts";
 import { randomUUID } from "node:crypto";
 import { type Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
@@ -420,7 +420,7 @@ export function createRouterService(pool: Pool, connection: Connection) {
           ORDER BY created_at DESC LIMIT 100`,
         [wallet],
       );
-      const automated = await automationRuns(pool, wallet);
+      const automated = await automationRuns(pool, { owner: wallet });
       const runs = [...rows.map((row) => publicRun(row, false)), ...automated]
         .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
       return { runs };
@@ -438,8 +438,14 @@ export function createRouterService(pool: Pool, connection: Connection) {
                    f.updated_at DESC
           LIMIT 200`,
       );
+      const auto = await automationTotals(pool);
       return {
         flows: rows.map((r) => ({
+          ...r,
+          runs: r.runs + (auto.get(r.mint)?.runs ?? 0),
+          routed: (BigInt(r.routed) + BigInt(auto.get(r.mint)?.routed ?? 0)).toString(),
+          last_run: [r.last_run, auto.get(r.mint)?.last].filter(Boolean).sort((a, b) => +new Date(b) - +new Date(a))[0] ?? null,
+        })).map((r) => ({
           mint: r.mint,
           name: r.name,
           symbol: r.symbol,
@@ -475,7 +481,8 @@ export function createRouterService(pool: Pool, connection: Connection) {
           version: flow.version,
           updatedAt: flow.updated_at,
         },
-        runs: runs.map((row) => publicRun(row, false)),
+        runs: [...runs.map((row) => publicRun(row, false)), ...(await automationRuns(pool, { mint }))]
+          .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
       };
     },
   };

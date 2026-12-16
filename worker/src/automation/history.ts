@@ -11,6 +11,7 @@ interface Attempt {
   effect: string;
   at: Date;
   flowVersion: number;
+  owner: string;
   legs: { type: string; label?: string; address?: string; bps: number }[];
 }
 
@@ -29,20 +30,21 @@ function describe(attempt: Attempt) {
   return { kind: "payout", text: "Sent a payout", details: none };
 }
 
-export async function automationRuns(pool: Pool, owner: string) {
+export async function automationRuns(pool: Pool, by: { owner: string } | { mint: string }) {
+  const [column, value] = "owner" in by ? ["a.owner_wallet", by.owner] : ["a.mint", by.mint];
   const { rows } = await pool.query<Attempt>(
     `SELECT t.signature, t.mint, t.operation->>'phase' AS phase, t.operation->>'legKey' AS "legKey",
-            t.effect_lamports::text AS effect, t.settled_at AS at, a.flow_version AS "flowVersion", a.legs
+            t.effect_lamports::text AS effect, t.settled_at AS at, a.flow_version AS "flowVersion", a.owner_wallet AS owner, a.legs
        FROM feeos_automation_attempts t JOIN feeos_automations a ON a.mint = t.mint
-      WHERE a.owner_wallet = $1 AND t.state = 'finalized' AND t.operation->>'phase' IN ('claim', 'payout', 'leg')
+      WHERE ${column} = $1 AND t.state = 'finalized' AND t.operation->>'phase' IN ('claim', 'payout', 'leg')
       ORDER BY t.mint, t.settled_at, t.created_at`,
-    [owner],
+    [value],
   );
   const runs: ReturnType<typeof newRun>[] = [];
   let current: ReturnType<typeof newRun> | null = null;
   for (const attempt of rows) {
     if (attempt.phase === "claim") {
-      current = newRun(attempt, owner);
+      current = newRun(attempt, attempt.owner);
       runs.push(current);
     }
     if (!current || current.mint !== attempt.mint) continue;
@@ -81,4 +83,13 @@ function newRun(claim: Attempt, owner: string) {
     updatedAt: claim.at,
     automated: true,
   };
+}
+
+// Per-coin totals of automated claims, for the public explorer list.
+export async function automationTotals(pool: Pool) {
+  const { rows } = await pool.query<{ mint: string; runs: number; routed: string; last: Date }>(
+    `SELECT mint, COUNT(*)::int AS runs, SUM(effect_lamports)::text AS routed, MAX(settled_at) AS last
+       FROM feeos_automation_attempts WHERE state = 'finalized' AND operation->>'phase' = 'claim' GROUP BY mint`,
+  );
+  return new Map(rows.map((row) => [row.mint, row]));
 }
