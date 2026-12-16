@@ -1,4 +1,7 @@
 import { once } from "node:events";
+import { automationEnrollment } from "../automation/enrollment.ts";
+import { automationWallets } from "../automation/wallet.ts";
+import { createAirdropService } from "../airdrop/service.ts";
 import { createActivationService } from "../activation/service.ts";
 import { createWalletAuth } from "../auth/service.ts";
 import { PostgresAuthStore } from "../db/auth.ts";
@@ -18,6 +21,10 @@ async function start() {
   const operatorToken = process.env.FEEOS_OPERATOR_TOKEN;
   const frontendOrigin = process.env.FEEOS_FRONTEND_ORIGIN;
   const databaseUrl = process.env.DATABASE_URL;
+  const automationEnabled = process.env.FEEOS_ENABLE_AUTOMATION_ENROLLMENT === "1";
+  const automationKey = process.env.FEEOS_AUTOMATION_WALLET_KEY;
+  if (automationEnabled && (!databaseUrl || !automationKey))
+    throw new Error("Automation enrollment requires the database and wallet encryption key");
   const activationEnabled = process.env.FEEOS_ENABLE_PUMP_ACTIVATION === "1";
   const strategyMint = process.env.FEEOS_FIRST_PARTY_MINT;
   if (strategyMint && !parseAddress(strategyMint))
@@ -58,6 +65,8 @@ async function start() {
       const requiredMigrations = [
         "001_auth_projects_workflows.sql",
         "005_fee_router.sql",
+        "006_permanent_automation.sql",
+        "007_airdrops.sql",
         ...(activationEnabled ? ["002_project_activation.sql"] : []),
       ];
       const installed = await pool
@@ -107,6 +116,10 @@ async function start() {
               gate,
               !!process.env.DYNO,
               pool ? createRouterService(pool, connection) : undefined,
+              pool ? createAirdropService(pool, connection) : undefined,
+              pool && automationEnabled && automationKey
+                ? automationEnrollment(pool, connection, automationWallets(automationKey))
+                : undefined,
             )
         : undefined,
     });

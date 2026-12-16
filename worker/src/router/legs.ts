@@ -6,7 +6,8 @@ export type Leg =
   | { type: "wallet"; label: string; address: string; bps: number }
   | { type: "usdc"; label: string; address: string; bps: number }
   | { type: "buyback_burn"; bps: number }
-  | { type: "liquidity"; bps: number };
+  | { type: "liquidity"; bps: number }
+  | { type: "holder_rewards"; bps: number };
 
 export type LegType = Leg["type"];
 
@@ -20,6 +21,7 @@ export const MIN_LEG_LAMPORTS: Record<LegType, bigint> = {
   buyback_burn: 1_000_000n,
   usdc: 10_000_000n,
   liquidity: 10_000_000n,
+  holder_rewards: 1_000_000n,
 };
 
 export class LegError extends Error {
@@ -81,7 +83,7 @@ export function parseLegs(input: unknown, owner: string): Leg[] {
         throw new LegError("duplicate_recipient", "Each destination can appear once");
       seen.add(key);
       legs.push({ type: item.type, label: name, address: to, bps });
-    } else if (item.type === "buyback_burn" || item.type === "liquidity") {
+    } else if (item.type === "buyback_burn" || item.type === "liquidity" || item.type === "holder_rewards") {
       if (seen.has(item.type))
         throw new LegError("duplicate_recipient", "Each destination can appear once");
       seen.add(item.type);
@@ -99,6 +101,7 @@ export interface Allocation {
   leg: Leg | { type: "keep"; bps: number };
   lamports: bigint;
   skipped: boolean;
+  reason?: string;
 }
 
 // Deterministic integer split: each leg gets floor(claim * bps / 10000);

@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CircleDollarSign, Droplets, ExternalLink, Flame, Rocket, Send, Workflow } from "lucide-react";
+import { ArrowRight, Check, CircleDollarSign, Droplets, ExternalLink, Flame, Rocket, Send, Workflow } from "lucide-react";
 import { AnimatedNumber, Badge, Button, Card, CardHeader, LogoMark, Skeleton } from "@/components/ui";
 import { DistributionFlow } from "@/components/DistributionFlow";
 import { useSession } from "@/components/session/Session";
 import { RunDialog } from "@/components/feeos/RunDialog";
 import { flowOutputs, LEG_META } from "@/components/feeos/legs";
 import { RunRow } from "@/components/feeos/RunRow";
+import { Journey } from "@/components/feeos/Journey";
 import { Welcome } from "@/components/feeos/Welcome";
 import { RoutedChart } from "@/components/feeos/RoutedChart";
 import { runStats } from "@/components/feeos/stats";
-import { errorMessage, pumpCoin, sol, type CoinInfo, type Run } from "@/lib/api";
-import { fmt, short, timeAgo } from "@/lib/format";
+import { errorMessage, pumpCoin, sol, type Automation, type CoinInfo, type Run } from "@/lib/api";
+import { cn, fmt, short, timeAgo } from "@/lib/format";
 
 const DEST_COLORS = ["#ff571a", "#ffab42", "#d93a0a", "#3b6fd8", "#169b62", "#b3261e", "#8a4b2a", "#670f26"];
 
@@ -33,6 +34,42 @@ function Metric({ icon, label, value, decimals = 2, unit, foot, accent }: { icon
   );
 }
 
+function PathStrip({ version, ran, walletOnly, deployment }: { version: number; ran: boolean; walletOnly: boolean; deployment: Automation | null }) {
+  const active = deployment?.state === "active";
+  const inSetup = deployment?.state === "setup";
+  const steps = [
+    { label: `Flow v${version} saved`, done: true },
+    { label: "Ran once for real", done: ran || active },
+    { label: active ? "Automated" : inSetup ? "Deploy in progress" : "Automate", done: active },
+  ];
+  const next = active
+    ? { href: "/automation", text: "View automation" }
+    : inSetup
+      ? { href: "/automation", text: "Finish deployment" }
+      : !ran
+        ? { href: "/flow", text: "Simulate and run it once" }
+        : walletOnly
+          ? { href: "/automation", text: "Deploy permanently" }
+          : { href: "/automation", text: "See what automation needs" };
+  return (
+    <div className="mt-4 card px-5 py-3.5 flex flex-wrap items-center gap-x-2 gap-y-3">
+      {steps.map((st, i) => (
+        <div key={st.label} className="flex items-center gap-2">
+          {i > 0 && <span className={cn("hidden sm:block w-8 h-px", steps[i - 1].done ? "bg-orange" : "bg-line-strong")} />}
+          <span className={cn("flex size-5 items-center justify-center rounded-full text-[10.5px] font-semibold", st.done ? "bg-orange text-white" : "border border-line-strong text-faint")}>
+            {st.done ? <Check className="size-3" strokeWidth={3} /> : i + 1}
+          </span>
+          <span className={cn("text-[13px]", st.done ? "text-fg" : "text-muted")}>{st.label}</span>
+        </div>
+      ))}
+      <div className="flex-1" />
+      <Link href={next.href} className="press inline-flex h-8 items-center gap-1 rounded-full bg-orange-soft px-3.5 text-[12.5px] font-medium text-orange hover:bg-orange hover:text-white transition-colors">
+        {next.text} <ArrowRight className="size-3.5" />
+      </Link>
+    </div>
+  );
+}
+
 export default function OverviewPage() {
   const { session, loading, flow, claimable, api, flowLoading, refreshFlow } = useSession();
   const [coin, setCoin] = useState<CoinInfo | null>(null);
@@ -40,6 +77,7 @@ export default function OverviewPage() {
   const [runOpen, setRunOpen] = useState(false);
   const [resume, setResume] = useState<Run | null>(null);
   const [error, setError] = useState("");
+  const [deployment, setDeployment] = useState<Automation | null>(null);
 
   const load = useCallback(async () => {
     if (!api || !flow) return;
@@ -47,6 +85,7 @@ export default function OverviewPage() {
       const [c, r] = await Promise.all([api.coin(flow.mint), api.runs()]);
       setCoin(c);
       setRuns(r.runs);
+      api.automation(flow.mint).then(({ deployment: d }) => setDeployment(d), () => setDeployment(null));
       setError("");
     } catch (e) {
       setError(errorMessage(e));
@@ -60,17 +99,7 @@ export default function OverviewPage() {
     return flowLoading ? (
       <Skeleton className="h-64 w-full" />
     ) : (
-      <Card className="relative overflow-hidden p-10 text-center">
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 size-[420px] rounded-full pointer-events-none" style={{ background: "radial-gradient(closest-side, rgba(255,122,26,0.14), rgba(255,122,26,0) 70%)" }} />
-        <LogoMark size={56} className="relative mx-auto drop-shadow-[0_10px_20px_rgba(217,58,10,0.35)]" />
-        <h1 className="relative mt-5 text-[26px] font-semibold tracking-[-0.03em]">Design your first flow</h1>
-        <p className="relative mt-2 text-[14px] text-muted max-w-md mx-auto">
-          Open Flow Studio, choose your Pump.fun coin, and drag in where its creator fees should go.
-        </p>
-        <Link href="/flow" className="relative inline-block mt-6">
-          <Button variant="primary" size="lg"><Workflow className="size-4" /> Open Flow Studio</Button>
-        </Link>
-      </Card>
+      <Journey />
     );
 
   const stats = runStats(runs ?? []);
@@ -100,7 +129,7 @@ export default function OverviewPage() {
               <a href={pumpCoin(flow.mint)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-fg-2 hover:text-fg">
                 {flow.name || short(flow.mint)} {flow.symbol && <span className="mono text-muted">${flow.symbol}</span>} <ExternalLink className="size-3" />
               </a>
-              <span className="text-faint">·</span>
+              <span className="hidden sm:inline text-faint">·</span>
               <span className="text-muted">{fmt(Number(stats.claimed) / 1e9, 4)} SOL routed all-time</span>
               {!enough && <span className="text-muted">· runs need 0.002 SOL</span>}
             </div>
@@ -111,7 +140,7 @@ export default function OverviewPage() {
                 <LogoMark size={26} />
                 <span className="absolute -inset-1 rounded-full bg-orange/20 blur-md -z-10" />
               </span>
-              <span className="text-[12px] font-medium text-fg-2">Flow v{flow.version} live</span>
+              <span className="text-[12px] font-medium text-fg-2">Flow v{flow.version} {stats.confirmedRuns ? "live" : "saved"}</span>
               <span className="size-1.5 rounded-full bg-pos pulse-dot" />
             </div>
             <div className="flex items-center gap-2">
@@ -122,10 +151,17 @@ export default function OverviewPage() {
             </div>
           </div>
         </div>
-        <div className="relative h-[240px] mt-3 -mx-1 pb-3">
+        <div className={cn("relative mt-3 -mx-1 pb-3", stats.series.length ? "h-[200px] sm:h-[240px]" : "h-[120px] sm:h-[240px]")}>
           {runs === null ? <div className="px-6 h-full pb-8"><Skeleton className="h-full w-full" /></div> : <RoutedChart series={stats.series} />}
         </div>
       </div>
+
+      <PathStrip
+        version={flow.version}
+        ran={runs?.some((r) => r.mint === flow.mint && r.flowVersion === flow.version && r.status === "completed") ?? false}
+        walletOnly={flow.legs.every((l) => l.type === "wallet")}
+        deployment={deployment}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mt-4">
         <Metric accent icon={<Send />} label="Routed with feeOS" value={Number(stats.claimed) / 1e9} decimals={4} unit="SOL" foot={<span>{stats.confirmedRuns} run{stats.confirmedRuns === 1 ? "" : "s"} · last {lastRun ? timeAgo(+new Date(lastRun.createdAt)) : "never"}</span>} />

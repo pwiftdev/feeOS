@@ -13,6 +13,8 @@ import {
 import type { createPilotService } from "./pilot-service.ts";
 import type { RpcGate } from "./rpc-inspection.ts";
 import type { RouterService } from "../router/service.ts";
+import type { AutomationEnrollment } from "../automation/enrollment.ts";
+import type { AirdropService } from "../airdrop/service.ts";
 
 type WalletAuth = ReturnType<typeof createWalletAuth>;
 type Pilot = ReturnType<typeof createPilotService>;
@@ -60,6 +62,8 @@ export function createPilotRoutes(
   runActivation: RpcGate = (task) => task(),
   useHerokuRouter = false,
   router?: RouterService,
+  airdrop?: AirdropService,
+  automation?: AutomationEnrollment,
 ) {
   const cookies = sessionCookies(new URL(auth.origin).protocol === "https:");
   let authWindow = 0;
@@ -230,6 +234,71 @@ export function createPilotRoutes(
       }
     }
     const { wallet } = await session(request);
+    if (pathname === "/v1/automations") {
+      method(request, response, "GET");
+      if (!automation) throw new ApiError(403, "automation_unavailable");
+      json(response, 200, { deployments: await automation.list(wallet) });
+      return;
+    }
+    const enrollment = /^\/v1\/automations\/([^/]+)(?:\/(provision|prepare|submit|activate|cancel))?$/.exec(pathname);
+    if (enrollment) {
+      if (!automation) throw new ApiError(403, "automation_unavailable");
+      const mint = needAddress(enrollment[1]).toBase58();
+      const action = enrollment[2];
+      if (!action) {
+        method(request, response, "GET");
+        json(response, 200, await runActivation(() => automation.status(wallet, mint)));
+        return;
+      }
+      method(request, response, "POST");
+      const input = await readJson(request, 4_096);
+      if (action === "provision") {
+        json(response, 201, await runActivation(() => automation.provision(wallet, mint, input)));
+      } else if (action === "cancel") {
+        json(response, 200, await runActivation(() => automation.cancel(wallet, mint)));
+      } else if (action === "activate") {
+        json(response, 200, await runActivation(() => automation.activate(wallet, mint, input.confirmedWallet)));
+      } else {
+        const { step } = input;
+        if (step !== "create" && step !== "lock") throw new ApiError(400, "invalid_setup_step");
+        const result = action === "prepare"
+          ? await runActivation(() => automation.prepare(wallet, mint, step, input.confirmedWallet))
+          : await runActivation(() => automation.submit(wallet, mint, step, input.transaction));
+        json(response, 200, result);
+      }
+      return;
+    }
+    if (airdrop) {
+      if (pathname === "/v1/airdrops/quote") {
+        method(request, response, "POST");
+        const input = await readJson(request, 32_768);
+        json(response, 200, await runActivation(() => airdrop.quote(wallet, input)));
+        return;
+      }
+      if (pathname === "/v1/airdrops") {
+        method(request, response, "GET", "POST");
+        if (request.method === "GET") {
+          json(response, 200, { airdrop: await runActivation(() => airdrop.latest(wallet)) });
+        } else {
+          const input = await readJson(request, 32_768);
+          json(response, 201, await runActivation(() => airdrop.create(wallet, input)));
+        }
+        return;
+      }
+      const drop = /^\/v1\/airdrops\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(rebroadcast|stop|batches\/([0-9]{1,3})\/(prepare|submit))$/.exec(pathname);
+      if (drop) {
+        method(request, response, "POST");
+        const [, id, action, index, step] = drop;
+        if (action === "rebroadcast") json(response, 200, await runActivation(() => airdrop.rebroadcast(wallet, id)));
+        else if (action === "stop") json(response, 200, await runActivation(() => airdrop.stop(wallet, id)));
+        else if (step === "prepare") json(response, 200, await runActivation(() => airdrop.prepare(wallet, id, Number(index))));
+        else {
+          const { transaction } = await readJson(request, 4096);
+          json(response, 200, await runActivation(() => airdrop.submit(wallet, id, Number(index), transaction)));
+        }
+        return;
+      }
+    }
     if (router) {
       if (pathname === "/v1/flow") {
         method(request, response, "GET", "PUT");
@@ -357,7 +426,7 @@ export function createPilotRoutes(
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     const raw = request.url ?? "";
-    if (!/^\/v1\/(?:auth|projects|operator|coins|flow|runs|explorer)(?:\/|\?|$)/.test(raw))
+    if (!/^\/v1\/(?:auth|projects|operator|coins|flow|runs|explorer|airdrops|automations)(?:\/|\?|$)/.test(raw))
       return false;
     if (raw.includes("?") || raw.includes("#"))
       throw new ApiError(400, "invalid_query");

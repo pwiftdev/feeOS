@@ -119,7 +119,12 @@ export function FlowForm() {
   if (!rows.length) problems.push("Add at least one destination.");
   if (total > 10_000) problems.push("Shares add up to more than 100%.");
   const graduated = coin?.coin.graduated ?? false;
-  const canSave = !!coin && !coin.blocker && !problems.length && !saving;
+  const changed = useMemo(() => {
+    if (!flow) return true;
+    const canon = (ls: Leg[]) => JSON.stringify(ls.map((l) => [l.type, l.bps, "label" in l ? l.label : "", "address" in l ? l.address : ""]));
+    return flow.mint !== (coin?.coin.mint ?? flow.mint) || canon(flow.legs) !== canon(legs);
+  }, [flow, coin, legs]);
+  const canSave = !!coin && !coin.blocker && !problems.length && !saving && changed;
 
   async function save() {
     if (!api || !coin) return;
@@ -148,7 +153,7 @@ export function FlowForm() {
         subtitle="Decide where your creator fees go each time you run the flow. Whatever you don't assign stays in your wallet."
         actions={
           <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void save()}>
-            {flow ? "Save changes" : "Save flow"}
+            {!flow ? "Save flow" : changed ? "Save changes" : "Saved"}
           </Button>
         }
       />
@@ -196,7 +201,7 @@ export function FlowForm() {
         <CardHeader
           title="2 · Destinations"
           subtitle="Up to 8. Shares are of each claim, in percent."
-          action={<span className={cn("mono text-[13px]", total > 10_000 ? "text-neg" : "text-muted")}>{(total / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}% assigned</span>}
+          action={<span className={cn("mono text-[13px] whitespace-nowrap", total > 10_000 ? "text-neg" : "text-muted")}>{(total / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}% assigned</span>}
         />
         <div className="px-5 pb-5 space-y-3">
           <div className="flex flex-wrap gap-2">
@@ -245,7 +250,7 @@ export function FlowForm() {
           {rows.length < 8 && (
             <div className="flex flex-wrap gap-2 pt-1">
               {(Object.keys(LEG_META) as LegType[]).map((t) => {
-                const single = t === "buyback_burn" || t === "liquidity";
+                const single = t === "buyback_burn" || t === "liquidity" || t === "holder_rewards";
                 return (
                   <Button key={t} size="sm" disabled={single && has(t)} onClick={() => setRows((rs) => [...rs, row(t, "10", t === "usdc" ? "Treasury" : t === "wallet" ? "" : "")])}>
                     <Plus className="size-3.5" /> {LEG_META[t].name}

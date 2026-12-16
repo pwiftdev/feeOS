@@ -25,6 +25,7 @@ interface StoredAllocation {
   bps: number;
   lamports: string;
   skipped: boolean;
+  reason?: string;
 }
 interface RunRow {
   id: string;
@@ -48,12 +49,13 @@ interface FlowRow {
   updated_at: Date;
 }
 
-const storeAllocation = ({ leg, lamports, skipped }: Allocation): StoredAllocation => ({
+const storeAllocation = ({ leg, lamports, skipped, reason }: Allocation): StoredAllocation => ({
   type: leg.type,
   ...("label" in leg ? { label: leg.label, address: leg.address } : {}),
   bps: leg.bps,
   lamports: lamports.toString(),
   skipped,
+  ...(reason ? { reason } : {}),
 });
 
 function publicStep(step: Step, includeTransaction: boolean) {
@@ -215,6 +217,14 @@ export function createRouterService(pool: Pool, connection: Connection) {
       try {
         const mint = typeof input.mint === "string" ? new PublicKey(input.mint) : null;
         if (!mint || mint.toBase58() !== input.mint) throw new ApiError(400, "invalid_address");
+        // A permanent automation copies its split at enrollment. Editing the flow afterwards
+        // would silently diverge from what the worker pays, so it is refused.
+        const { rows: automated } = await pool.query<{ state: string }>(
+          "SELECT state FROM feeos_automations WHERE mint = $1 AND state <> 'cancelled'",
+          [input.mint],
+        );
+        if (automated[0])
+          throw new ApiError(409, automated[0].state === "setup" ? "automation_in_setup" : "automation_locked");
         const legs = parseLegs(input.legs, wallet);
         const { summary } = await describeCoin(connection, mint);
         const blocker = routeBlocker(summary, wallet);
@@ -274,9 +284,15 @@ export function createRouterService(pool: Pool, connection: Connection) {
           legs: flow.legs,
         });
         const steps: Step[] = plan.transactions.map((t) => ({ ...t, status: "pending" }));
+        const claim = VersionedTransaction.deserialize(Buffer.from(steps[0].transaction, "base64"));
+        const { value: simulation } = await connection.simulateTransaction(claim, {
+          commitment: "confirmed",
+          sigVerify: false,
+        });
+        if (simulation.err) throw new ApiError(422, "trial_simulation_failed");
         const { rows } = await pool.query<RunRow>(
-          `INSERT INTO feeos_runs (id, wallet, mint, flow_version, claim_lamports, allocations, steps)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+          `INSERT INTO feeos_runs (id, wallet, mint, flow_version, claim_lamports, allocations, steps, trial_simulated)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, true) RETURNING *`,
           [
             randomUUID(),
             wallet,

@@ -1,5 +1,6 @@
 import BN from "bn.js";
 import {
+  bondingCurvePda,
   getBuyTokenAmountFromSolAmount,
   OnlinePumpSdk,
   PUMP_SDK,
@@ -34,8 +35,9 @@ import {
   describeCoin,
   routeBlocker,
 } from "./coin.ts";
+import { allocateHolderRewards, planHolderRewards } from "./holder-rewards.ts";
 import { jupiterSwapToUsdc, USDC_MINT } from "./jupiter.ts";
-import { type Allocation, allocate, type Leg } from "./legs.ts";
+import { type Allocation, allocate, type Leg, LegError } from "./legs.ts";
 
 export class PlanError extends Error {
   readonly code: string;
@@ -103,20 +105,16 @@ async function claimTransaction(
   connection: Connection,
   creator: PublicKey,
   allocations: Allocation[],
+  rewards: { wallet: string; lamports: bigint }[],
 ) {
   const collect = await new OnlinePumpSdk(
     connection,
   ).collectCoinCreatorFeeInstructions(creator, creator);
-  const transfers = allocations.flatMap(({ leg, lamports, skipped }) =>
-    leg.type === "wallet" && !skipped && lamports > 0n
-      ? [
-          SystemProgram.transfer({
-            fromPubkey: creator,
-            toPubkey: new PublicKey(leg.address),
-            lamports,
-          }),
-        ]
-      : [],
+  const direct = allocations.flatMap(({ leg, lamports, skipped }) =>
+    leg.type === "wallet" && !skipped && lamports > 0n ? [{ wallet: leg.address, lamports }] : [],
+  );
+  const transfers = [...direct, ...rewards].map(({ wallet, lamports }) =>
+    SystemProgram.transfer({ fromPubkey: creator, toPubkey: new PublicKey(wallet), lamports }),
   );
   return compile(connection, creator, [...budget(250_000), ...collect, ...transfers]);
 }
@@ -390,7 +388,8 @@ export async function planRun(
   input: { wallet: string; mint: string; legs: Leg[] },
 ) {
   const creator = new PublicKey(input.wallet);
-  const { summary: coin } = await describeCoin(connection, new PublicKey(input.mint));
+  const mint = new PublicKey(input.mint);
+  const { summary: coin, project } = await describeCoin(connection, mint);
   const blocked = routeBlocker(coin, input.wallet);
   if (blocked) throw new PlanError(blocked, "This wallet cannot route this coin's fees");
   const claim = await claimableLamports(connection, creator);
@@ -408,14 +407,79 @@ export async function planRun(
     }
 
   const transactions: PlannedTransaction[] = [];
-  const claimTx = await claimTransaction(connection, creator, allocations);
+  const holderShare = allocations.find(({ leg, skipped }) => leg.type === "holder_rewards" && !skipped);
+  const keep = allocations[allocations.length - 1];
+  const skipHolders = (reason: string) => {
+    if (!holderShare) return;
+    keep.lamports += holderShare.lamports;
+    holderShare.lamports = 0n;
+    holderShare.skipped = true;
+    holderShare.reason = reason;
+  };
+  let holderRewards: Awaited<ReturnType<typeof planHolderRewards>> | null = null;
+  if (holderShare)
+    try {
+      holderRewards = await planHolderRewards(
+        connection,
+        mint,
+        project.base.tokenProgram,
+        [creator, bondingCurvePda(mint), project.pool],
+        holderShare.lamports,
+        project.slot,
+      );
+    } catch (error) {
+      // A holder snapshot problem never blocks the claim or the other destinations.
+      if (!(error instanceof LegError)) throw error;
+      skipHolders(error.message);
+    }
+  let claimTx: Awaited<ReturnType<typeof claimTransaction>> | undefined;
+  // Pay as many of the top holders as fit in the claim transaction.
+  for (let count = holderRewards?.ranked.length ?? 0; ; count--) {
+    if (holderRewards && holderShare && !holderShare.skipped) {
+      holderRewards.payouts = count > 0
+        ? allocateHolderRewards(holderRewards.ranked.slice(0, count), holderShare.lamports, holderRewards.minimum)
+        : [];
+      if (!holderRewards.payouts.length) {
+        skipHolders("No holder would receive the minimum payout");
+        holderRewards = null;
+      }
+    }
+    try {
+      claimTx = await claimTransaction(connection, creator, allocations, holderRewards?.payouts ?? []);
+      break;
+    } catch (error) {
+      if (!(error instanceof PlanError) || error.code !== "transaction_too_large" || !holderRewards || count <= 1) {
+        if (error instanceof PlanError && error.code === "transaction_too_large" && holderRewards) {
+          skipHolders("Holder payouts do not fit next to your other destinations");
+          holderRewards = null;
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+  if (holderShare && holderRewards) {
+    const paid = holderRewards.payouts.reduce((sum, { lamports }) => sum + lamports, 0n);
+    keep.lamports += holderShare.lamports - paid;
+    holderShare.lamports = paid;
+  }
   const sent = allocations.filter((a) => a.leg.type === "wallet" && !a.skipped);
   transactions.push({
     kind: "claim",
-    description: sent.length
-      ? `Claim ${lamportsText(claim)} of creator fees and pay ${sent.length} wallet${sent.length > 1 ? "s" : ""}`
-      : `Claim ${lamportsText(claim)} of creator fees`,
-    details: { claimLamports: claim.toString() },
+    description: [
+      `Claim ${lamportsText(claim)} of creator fees`,
+      sent.length ? `pay ${sent.length} wallet${sent.length > 1 ? "s" : ""}` : "",
+      holderRewards?.payouts.length
+        ? `reward ${holderRewards.payouts.length} holder${holderRewards.payouts.length > 1 ? "s" : ""}`
+        : "",
+    ].filter(Boolean).join(sent.length && holderRewards?.payouts.length ? ", " : " and ").replace(/, (reward)/, " and $1"),
+    details: {
+      claimLamports: claim.toString(),
+      ...(holderRewards && {
+        holderSnapshotSlot: String(holderRewards.slot),
+        holderPayouts: JSON.stringify(holderRewards.payouts.map(({ wallet, lamports }) => ({ wallet, lamports: lamports.toString() }))),
+      }),
+    },
     ...claimTx,
   });
   for (const item of allocations) {

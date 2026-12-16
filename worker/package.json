@@ -15,8 +15,10 @@
     "fees": "node --no-addons scripts/fees.ts",
     "fees:offline": "node --no-addons scripts/fees-offline.ts",
     "fees:watch": "node --no-addons scripts/watch-payouts.ts",
+    "automation:watch": "node --no-addons src/automation/runner.ts",
     "fee:strategy": "node --no-addons scripts/fee-strategy.ts",
-    "router:simulate": "node --no-addons scripts/router-simulate.ts"
+    "router:simulate": "node --no-addons scripts/router-simulate.ts",
+    "automation:admin": "node --no-addons scripts/automation-admin.ts"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",

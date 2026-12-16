@@ -1,4 +1,4 @@
-import { BookOpen, Compass, History, LayoutDashboard, Settings, Workflow, type LucideIcon } from "lucide-react";
+import { Repeat2, BookOpen, Compass, Gift, History, LayoutDashboard, Settings, Workflow, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -12,6 +12,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: "/app", label: "Overview", icon: LayoutDashboard },
       { href: "/flow", label: "Flow Studio", icon: Workflow },
+      { href: "/automation", label: "Automation", icon: Repeat2 },
+      { href: "/airdrop", label: "Airdrop", icon: Gift },
       { href: "/activity", label: "Activity", icon: History },
     ],
   },

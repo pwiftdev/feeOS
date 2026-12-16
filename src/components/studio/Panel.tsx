@@ -1,7 +1,8 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import { motion } from "framer-motion";
-import { CircleAlert, CircleCheck, ExternalLink, LoaderCircle, Trash2, X } from "lucide-react";
+import { ArrowRight, CircleAlert, CircleCheck, ExternalLink, LoaderCircle, Trash2, X } from "lucide-react";
 import { LEG_META } from "@/components/feeos/legs";
 import { BLOCKERS, PRESETS, type FlowDraft } from "@/components/feeos/useFlowDraft";
 import { pumpCoin, sol } from "@/lib/api";
@@ -9,14 +10,18 @@ import { cn, short } from "@/lib/format";
 import { Badge, Button, Field, Input } from "../ui";
 import { KIND_TONE, LEG_CATEGORY, type PreviewRow } from "./context";
 
+export type NextStep = { label: string; run: () => void } | null;
+export const NextStepCtx = createContext<NextStep>(null);
+
 function Shell({ title, eyebrow, tone, onClose, children, footer }: { title: string; eyebrow: string; tone: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
+  const next = useContext(NextStepCtx);
   return (
     <motion.aside
       initial={{ opacity: 0, x: 16 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 16 }}
       transition={{ type: "spring", stiffness: 420, damping: 36 }}
-      className="absolute top-4 right-4 bottom-4 z-10 w-[360px] glass rounded-[20px] shadow-md flex flex-col overflow-hidden"
+      className="absolute top-4 right-4 bottom-4 z-10 w-[360px] glass-panel rounded-[20px] shadow-md flex flex-col overflow-hidden"
     >
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-line">
         <div className="min-w-0">
@@ -28,7 +33,17 @@ function Shell({ title, eyebrow, tone, onClose, children, footer }: { title: str
         </button>
       </div>
       <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">{children}</div>
-      {footer && <div className="px-5 py-3 border-t border-line flex items-center gap-2">{footer}</div>}
+      {footer && (
+        <div className="px-5 py-3 border-t border-line flex items-center gap-2">
+          {footer}
+          {next && <Button variant="primary" className="ml-auto" onClick={next.run}>{next.label} <ArrowRight className="size-3.5" /></Button>}
+        </div>
+      )}
+      {!footer && next && (
+        <div className="px-5 py-3 border-t border-line">
+          <Button variant="primary" className="w-full" onClick={next.run}>{next.label} <ArrowRight className="size-3.5" /></Button>
+        </div>
+      )}
     </motion.aside>
   );
 }
@@ -63,10 +78,28 @@ export function CoinPanel({ draft, onClose }: { draft: FlowDraft; onClose: () =>
       </p>
       <Field label="Coin mint address">
         <div className="flex gap-2">
-          <Input mono value={draft.mint} onChange={(e) => draft.setMint(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void draft.check(draft.mint)} placeholder="…pump" aria-label="Coin mint address" />
+          <Input
+            mono
+            autoFocus={!coin}
+            value={draft.mint}
+            onChange={(e) => draft.setMint(e.target.value)}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text");
+              if (!text.trim()) return;
+              e.preventDefault();
+              draft.setMint(text.trim());
+              void draft.check(text);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && void draft.check(draft.mint)}
+            placeholder="Mint address or pump.fun link"
+            aria-label="Coin mint address"
+          />
           <Button onClick={() => void draft.check(draft.mint)} loading={draft.checking}>Check</Button>
         </div>
       </Field>
+      {!coin && !draft.checking && !draft.coinError && (
+        <p className="text-[12px] text-faint -mt-2">Find it on your coin&apos;s pump.fun page. Pasting checks it right away.</p>
+      )}
       {draft.coinError && <p className="text-[12.5px] text-neg">{draft.coinError}</p>}
       {draft.checking && !coin && (
         <p className="flex items-center gap-2 text-[12.5px] text-muted"><LoaderCircle className="size-3.5 animate-spin" /> Reading Pump.fun accounts on Solana…</p>
@@ -92,6 +125,7 @@ export function CoinPanel({ draft, onClose }: { draft: FlowDraft; onClose: () =>
           {coin.blocker && <p className="mt-2 text-[12.5px] text-neg">{BLOCKERS[coin.blocker]}</p>}
         </div>
       )}
+
     </Shell>
   );
 }
@@ -152,6 +186,11 @@ export function LegPanel({ draft, legId, row, claimKnown, onClose }: { draft: Fl
       }
     >
       <p className="text-[12.5px] leading-5 text-muted">{meta.blurb}</p>
+      {leg.type === "holder_rewards" && (
+        <p className="text-[12.5px] leading-5 text-muted">
+          Pump may claim fees from other coins created by this wallet. This share goes to holders of the coin selected here. The run review shows the exact payouts before you sign.
+        </p>
+      )}
       <Field label="Share of each claim">
         <ShareInput value={leg.percent} onChange={(v) => draft.update(legId, { percent: v })} />
       </Field>
@@ -173,7 +212,7 @@ export function LegPanel({ draft, legId, row, claimKnown, onClose }: { draft: Fl
         <div className="flex justify-between px-3.5 py-2.5"><span className="text-muted">Minimum per run</span><span className="mono">{sol(meta.min)}</span></div>
         <div className="flex justify-between px-3.5 py-2.5">
           <span className="text-muted">Executes via</span>
-          <span>{leg.type === "usdc" ? "Jupiter" : leg.type === "wallet" ? "Claim transaction" : draft.graduated ? "PumpSwap" : "Pump.fun curve"}</span>
+          <span>{leg.type === "usdc" ? "Jupiter" : leg.type === "wallet" || leg.type === "holder_rewards" ? "Claim transaction" : draft.graduated ? "PumpSwap" : "Pump.fun curve"}</span>
         </div>
       </div>
       {issues.map((i) => <p key={i.message} className="text-[12.5px] text-neg">{i.message}</p>)}

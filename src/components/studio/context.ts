@@ -67,4 +67,5 @@ export const LEG_CATEGORY: Record<LegType, keyof typeof KIND_TONE> = {
   usdc: "action",
   buyback_burn: "action",
   liquidity: "action",
+  holder_rewards: "action",
 };

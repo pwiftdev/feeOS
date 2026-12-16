@@ -24,7 +24,7 @@ export interface RunStats {
 function delivered(run: Run, a: Allocation) {
   if (a.skipped) return false;
   const claim = run.steps[0]?.status === "confirmed";
-  if (a.type === "wallet" || a.type === "keep") return claim;
+  if (a.type === "wallet" || a.type === "holder_rewards" || a.type === "keep") return claim;
   const kind = a.type === "buyback_burn" ? "buyback" : a.type;
   return run.steps.some(
     (s) => s.kind === kind && s.status === "confirmed" && (a.type !== "usdc" || s.details.recipient === a.address),

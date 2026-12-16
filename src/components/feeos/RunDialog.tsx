@@ -21,6 +21,29 @@ function StepIcon({ step, active }: { step: RunStep; active: boolean }) {
   return <span className="block size-[18px] rounded-full border-2 border-line" />;
 }
 
+function HolderPayouts({ details }: { details: RunStep["details"] }) {
+  if (!details.holderPayouts) return null;
+  let payouts: { wallet: string; lamports: string }[];
+  try {
+    payouts = JSON.parse(details.holderPayouts);
+  } catch {
+    return null;
+  }
+  return (
+    <details className="mt-1 text-[12px] text-muted">
+      <summary className="cursor-pointer">Pays {payouts.length} holders · snapshot slot {details.holderSnapshotSlot}</summary>
+      <ul className="mt-1 space-y-0.5">
+        {payouts.map(({ wallet, lamports }) => (
+          <li key={wallet} className="flex justify-between gap-2 mono">
+            <span title={wallet}>{short(wallet, 6, 6)}</span>
+            <span>{sol(lamports, 9)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function StepList({ run, activeIndex = -1 }: { run: Run; activeIndex?: number }) {
   return (
     <ol className="space-y-2">
@@ -31,6 +54,7 @@ export function StepList({ run, activeIndex = -1 }: { run: Run; activeIndex?: nu
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] font-medium">{step.description}</div>
+            <HolderPayouts details={step.details} />
             {step.kind === "usdc" && step.details.minimumUsdcBaseUnits && (
               <div className="text-[12px] text-muted mt-0.5">
                 At least {(Number(step.details.minimumUsdcBaseUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC

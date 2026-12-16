@@ -1,4 +1,4 @@
-import { CircleDollarSign, Droplets, Flame, Wallet, type LucideIcon } from "lucide-react";
+import { CircleDollarSign, Droplets, Flame, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { FlowOutput } from "@/components/DistributionFlow";
 import { sol, type Leg, type LegType } from "@/lib/api";
 import { short } from "@/lib/format";
@@ -21,6 +21,12 @@ export const LEG_META: Record<LegType, { name: string; icon: LucideIcon; blurb: 
     icon: CircleDollarSign,
     blurb: "Swaps SOL to USDC through Jupiter and delivers it to a wallet, such as a treasury.",
     min: 10_000_000,
+  },
+  holder_rewards: {
+    name: "Holder rewards",
+    icon: Users,
+    blurb: "Pays SOL to your largest holders (up to 12 per run) in proportion to their balance at a finalized snapshot. Pool, curve, burn and program accounts are excluded. Holders whose share would be under 0.001 SOL are left out and their part goes to the others. If no snapshot can be taken, this share stays in your wallet for that run.",
+    min: 1_000_000,
   },
   liquidity: {
     name: "Add liquidity",

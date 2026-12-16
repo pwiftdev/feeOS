@@ -46,7 +46,16 @@ export const PRESETS: { id: string; name: string; note: string; legs: () => Draf
 ];
 
 export const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-export const SINGLE: LegType[] = ["buyback_burn", "liquidity"];
+
+// Accepts a bare mint or a link that contains one (pump.fun, DexScreener, Solscan, Birdeye…).
+// Prefers an address ending in "pump", the Pump.fun vanity suffix.
+export function extractMint(input: string) {
+  const text = input.trim();
+  if (ADDRESS.test(text)) return text;
+  const found = text.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) ?? [];
+  return found.find((a) => a.endsWith("pump")) ?? found[0] ?? text;
+}
+export const SINGLE: LegType[] = ["buyback_burn", "liquidity", "holder_rewards"];
 
 export const BLOCKERS: Record<string, string> = {
   not_creator: "Your connected wallet did not create this coin. Connect the creator wallet to route its fees.",
@@ -93,7 +102,8 @@ export function useFlowDraft() {
       if (!api) return;
       setCoinError("");
       setCoin(null);
-      const value = target.trim();
+      const value = extractMint(target);
+      if (value !== target) setMint(value);
       if (!ADDRESS.test(value)) {
         setCoinError("Paste the coin's mint address from Pump.fun.");
         return;
@@ -110,15 +120,38 @@ export function useFlowDraft() {
     [api],
   );
 
+  // Unsaved edits survive a refresh: they are kept in this browser until saved.
+  const draftKey = session ? `feeos:draft:${session.wallet}` : null;
+  const [restored, setRestored] = useState(false);
   useEffect(() => {
     if (loaded.current || flowLoading || !session) return;
     loaded.current = true;
-    if (flow) {
+    let stored: { mint: string; legs: DraftLeg[]; base: number | null } | null = null;
+    try {
+      stored = JSON.parse(localStorage.getItem(`feeos:draft:${session.wallet}`) || "null");
+    } catch {}
+    const usable = stored && Array.isArray(stored.legs) && stored.base === (flow?.version ?? null);
+    if (usable && stored) {
+      setMint(stored.mint);
+      setHist({ legs: stored.legs, past: [], future: [] });
+      if (ADDRESS.test(stored.mint)) void check(stored.mint);
+      if (flow) toast.success("Unsaved changes restored", "Save them or undo to return to the live version.");
+    } else if (flow) {
       setMint(flow.mint);
       setHist({ legs: fromLegs(flow.legs), past: [], future: [] });
       void check(flow.mint);
-    } else setHist({ legs: PRESETS[0].legs(), past: [], future: [] });
+    } else {
+      setHist({ legs: PRESETS[0].legs(), past: [], future: [] });
+      // Arriving from the Overview with a coin already pasted.
+      const incoming = extractMint(new URLSearchParams(window.location.search).get("mint") ?? "");
+      if (ADDRESS.test(incoming)) {
+        setMint(incoming);
+        void check(incoming);
+      }
+    }
+    setRestored(true);
   }, [flow, flowLoading, session, check]);
+
 
   // Every edit goes through here so undo/redo can track it.
   const setLegs = useCallback((next: DraftLeg[] | ((prev: DraftLeg[]) => DraftLeg[])) => {
@@ -198,6 +231,15 @@ export function useFlowDraft() {
       JSON.stringify(ls.map((l) => [l.type, l.bps, "label" in l ? l.label : "", "address" in l ? l.address : ""]));
     return flow.mint !== mint.trim() || canon(flow.legs) !== canon(parsed);
   }, [flow, mint, parsed]);
+
+  useEffect(() => {
+    if (!restored || !draftKey) return;
+    try {
+      // A brand-new flow counts as unsaved as soon as a coin is entered.
+      if (dirty && (flow || mint.trim())) localStorage.setItem(draftKey, JSON.stringify({ mint, legs: hist.legs, base: flow?.version ?? null }));
+      else localStorage.removeItem(draftKey);
+    } catch {}
+  }, [restored, draftKey, dirty, mint, hist.legs, flow]);
 
   const canSave = !!coin && !coin.blocker && coin.coin.mint === mint.trim() && !issues.length && !saving;
 

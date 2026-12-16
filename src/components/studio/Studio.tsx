@@ -15,8 +15,10 @@ import {
 } from "@xyflow/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Check,
   CircleCheck,
   ExternalLink,
+  Lock,
   LayoutGrid,
   Map as MapIcon,
   Maximize,
@@ -30,17 +32,18 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import Link from "next/link";
 import { useSession } from "@/components/session/Session";
 import { RunDialog } from "@/components/feeos/RunDialog";
 import { LEG_META, previewSplit } from "@/components/feeos/legs";
 import { PRESETS, SINGLE, useFlowDraft, type FlowDraft } from "@/components/feeos/useFlowDraft";
-import { pumpCoin, sol, type LegType, type Run } from "@/lib/api";
+import { pumpCoin, sol, type Automation, type LegType, type Run } from "@/lib/api";
 import { cn, short } from "@/lib/format";
 import { Badge, Button, Input, Modal, Popover, Tooltip } from "../ui";
 import { nodeTypes } from "./nodes";
 import { edgeTypes } from "./edges";
 import { Library } from "./Library";
-import { CoinPanel, KeepPanel, LegPanel, SplitPanel } from "./Panel";
+import { CoinPanel, KeepPanel, LegPanel, NextStepCtx, SplitPanel, type NextStep } from "./Panel";
 import { LEG_COLORS, StudioCtx, type PreviewRow, type SEdge, type SNode, type SimView, type StudioUI } from "./context";
 
 const COL = { source: 0, split: 340, leg: 700 };
@@ -86,7 +89,7 @@ export function FlowStudio() {
 
 function Studio() {
   const draft = useFlowDraft();
-  const { session, flow } = useSession();
+  const { session, flow, api } = useSession();
   const rf = useReactFlow<SNode, SEdge>();
   const [libOpen, setLibOpen] = useState(true);
   const [minimap, setMinimap] = useState(false);
@@ -100,6 +103,20 @@ function Studio() {
   const [resume, setResume] = useState<Run | null>(null);
   const timers = useRef<number[]>([]);
   const fitted = useRef(false);
+  // Launch path: simulate, one real run, then permanent deployment.
+  const [simulated, setSimulated] = useState(false);
+  const [trial, setTrial] = useState<Run | null>(null);
+  const [deployment, setDeployment] = useState<Automation | null>(null);
+  const [pathTick, setPathTick] = useState(0);
+  useEffect(() => {
+    if (!api || !flow) return;
+    const ctrl = new AbortController();
+    api.runs(ctrl.signal).then(({ runs }) => {
+      setTrial(runs.find((r) => r.mint === flow.mint && r.flowVersion === flow.version && r.status === "completed") ?? null);
+    }, () => {});
+    api.automation(flow.mint, ctrl.signal).then(({ deployment }) => setDeployment(deployment), () => setDeployment(null));
+    return () => ctrl.abort();
+  }, [api, flow?.mint, flow?.version, pathTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Remember where the creator placed nodes, per browser.
   useEffect(() => {
@@ -181,12 +198,43 @@ function Studio() {
     setPanel(id);
     setSelected(id ? new Set([id]) : new Set());
   }, []);
+  // First visit: open the coin panel so the very first action is obvious.
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current || flow || draft.coin || draft.mint) return;
+    greeted.current = true;
+    window.setTimeout(() => select("source"), 450);
+  }, [flow, draft.coin, draft.mint, select]);
 
   const FIT = useMemo<FitViewOptions<SNode>>(
     () => ({ padding: { top: "48px", bottom: "84px", left: libOpen ? "290px" : "72px", right: panel ? "400px" : "48px" }, maxZoom: 1, duration: 400 }),
     [libOpen, panel],
   );
   const fit = useCallback(() => void rf.fitView(FIT), [rf, FIT]);
+  // Keep the selected node in view: if an opening panel (or the library) would cover it, glide it clear.
+  useEffect(() => {
+    if (!panel) return;
+    const t = window.setTimeout(() => {
+      const node = rf.getNode(panel);
+      const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
+      if (!node || !pane) return;
+      const w = node.measured?.width ?? 250;
+      const h = node.measured?.height ?? 100;
+      const tl = rf.flowToScreenPosition(node.position);
+      const br = rf.flowToScreenPosition({ x: node.position.x + w, y: node.position.y + h });
+      const left = pane.left + (libOpen ? 280 : 70);
+      const right = pane.right - 392;
+      if (tl.x >= left && br.x <= right && tl.y >= pane.top && br.y <= pane.bottom) return;
+      const { zoom } = rf.getViewport();
+      const cx = (left + right) / 2 - pane.left;
+      const cy = pane.height / 2;
+      rf.setViewport(
+        { x: cx - (node.position.x + w / 2) * zoom, y: cy - (node.position.y + h / 2) * zoom, zoom },
+        { duration: 450 },
+      );
+    }, 60);
+    return () => clearTimeout(t);
+  }, [panel, libOpen, rf]);
   useEffect(() => {
     if (fitted.current || !draft.legs.length) return;
     fitted.current = true;
@@ -227,7 +275,10 @@ function Studio() {
     setSimOpen(false);
     setSim({ running: true, stage: 0, lamports });
     const steps: [number, number][] = [[1, 700], [2, 1700], [3, 3300]];
-    timers.current = steps.map(([stage, t]) => window.setTimeout(() => setSim((s) => (s ? { ...s, stage, running: stage < 3 } : s)), t));
+    timers.current = steps.map(([stage, t]) => window.setTimeout(() => {
+      setSim((s) => (s ? { ...s, stage, running: stage < 3 } : s));
+      if (stage === 3) setSimulated(true);
+    }, t));
   };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
@@ -290,7 +341,31 @@ function Studio() {
   const errors = draft.issues;
   const saved = !!flow && !draft.dirty;
   const enough = claimable !== null && claimable >= 2_000_000n;
-  const runBlock = !flow ? "Save your flow first" : draft.dirty ? "Save your changes first" : !enough ? "Runs need at least 0.002 SOL claimable" : null;
+  const locked = !!deployment && deployment.state !== "setup";
+  const walletOnly = draft.parsed.length > 0 && draft.parsed.every((l) => l.type === "wallet");
+  const steps = [
+    { label: "Design", done: saved, hint: saved ? `Saved as v${flow!.version}` : "Save your flow" },
+    { label: "Simulate", done: simulated || !!trial, hint: "Preview the split without signing" },
+    { label: "Live run", done: !!trial, hint: trial ? "A real run of this version completed" : "Run it once with your wallet" },
+    { label: "Deploy", done: locked, hint: locked ? "Runs automatically, locked for good" : !walletOnly ? "Deploy supports SOL wallet splits for now" : "Hand it to the feeOS worker" },
+  ];
+  const deployReady = saved && !!trial && walletOnly && !locked;
+  const runBlock = locked ? "This flow is deployed and runs automatically" : !flow ? "Save your flow first" : draft.dirty ? "Save your changes first" : !enough ? "Runs need at least 0.002 SOL claimable" : null;
+  // The single most useful next step, offered inside panels so creators never have to hunt for it.
+  const fixable = errors.find((e) => e.target !== "coin" && (e.legId ? `leg:${e.legId}` : "split") !== panel);
+  const nextAction: NextStep = !draft.coin || draft.coin.blocker
+    ? null
+    : fixable
+      ? { label: fixable.legId ? `Next: ${fixable.message.split(":")[0]}` : "Next: fix the split", run: () => select(fixable.legId ? `leg:${fixable.legId}` : "split") }
+      : errors.length
+        ? null
+        : draft.dirty || !flow
+        ? { label: "Next: save your flow", run: () => void draft.save() }
+        : !simulated && !trial
+          ? { label: "Next: simulate a run", run: () => { select(null); setSimAmount(claimable && claimable > 0n ? (Number(claimable) / 1e9).toString() : "1"); setSimOpen(true); } }
+          : !trial && !runBlock
+            ? { label: "Next: run it once for real", run: () => { select(null); setResume(null); setRunOpen(true); } }
+            : null;
 
   const toolbar = (
     <div className="h-[56px] shrink-0 flex items-center gap-2 px-4 border-b border-line bg-bg/85 backdrop-blur-md">
@@ -300,7 +375,11 @@ function Studio() {
           <div className="text-[14px] font-semibold tracking-[-0.01em] truncate max-w-[220px]">{draft.coin ? draft.coin.coin.name || short(draft.coin.coin.mint) : "New flow"}</div>
           <div className="text-[11.5px] text-muted mono truncate">{draft.coin ? short(draft.coin.coin.mint) : "Choose a coin to start"}</div>
         </div>
-        <Badge tone={saved ? "pos" : "neutral"} dot>{saved ? `Live · v${flow!.version}` : flow ? `Unsaved · v${flow.version}` : "Not saved"}</Badge>
+        {locked ? (
+          <Badge tone="pos" dot><Lock className="size-3" /> Deployed · v{deployment!.flowVersion}</Badge>
+        ) : (
+          <Badge tone={saved ? "pos" : "neutral"} dot>{saved ? `Saved · v${flow!.version}` : flow ? `Unsaved changes · v${flow.version}` : "Not saved"}</Badge>
+        )}
       </div>
       <div className="flex-1" />
       <Popover
@@ -361,7 +440,7 @@ function Studio() {
       )}
       <Tooltip content={draft.canSave ? "Save ⌘S" : errors[0]?.message ?? ""} side="bottom">
         <span>
-          <Button size="sm" onClick={() => void draft.save()} disabled={!draft.canSave || !draft.dirty} loading={draft.saving}>
+          <Button size="sm" onClick={() => void draft.save()} disabled={locked || !draft.canSave || !draft.dirty} loading={draft.saving}>
             <Save className="size-3.5" /> <span className="hidden sm:inline">{flow ? "Save" : "Save flow"}</span>
           </Button>
         </span>
@@ -376,12 +455,44 @@ function Studio() {
     </div>
   );
 
+  const pathBar = flow ? (
+    <div className="h-[38px] shrink-0 flex items-center gap-1 px-4 border-b border-line bg-surface/60 text-[12px] overflow-x-auto">
+      {steps.map((st, i) => (
+        <div key={st.label} className="flex items-center gap-1 shrink-0">
+          {i > 0 && <span className={cn("w-6 h-px mx-1", steps[i - 1].done ? "bg-orange" : "bg-line-strong")} />}
+          <Tooltip content={st.hint} side="bottom">
+            <span className={cn("inline-flex items-center gap-1.5 h-6 pl-1 pr-2 rounded-full", st.done ? "text-fg" : "text-muted")}>
+              <span className={cn("size-4 rounded-full flex items-center justify-center text-[10px] font-semibold", st.done ? "bg-orange text-white" : "border border-line-strong")}>
+                {st.done ? <Check className="size-2.5" strokeWidth={3} /> : i + 1}
+              </span>
+              {st.label}
+            </span>
+          </Tooltip>
+        </div>
+      ))}
+      <div className="flex-1" />
+      {locked ? (
+        <Link href="/automation" className="shrink-0 text-[12px] font-medium text-orange hover:underline">View automation →</Link>
+      ) : deployReady ? (
+        <Link href="/automation" className="shrink-0 inline-flex items-center gap-1 h-6 px-2.5 rounded-full bg-orange text-white text-[12px] font-medium">Deploy permanently →</Link>
+      ) : nextAction && !panel ? (
+        <button onClick={nextAction.run} className="press shrink-0 inline-flex items-center gap-1 h-6 px-2.5 rounded-full bg-orange text-white text-[12px] font-medium">
+          {nextAction.label.replace(/^Next: (.)/, (_, c: string) => c.toUpperCase())} <span aria-hidden>→</span>
+        </button>
+      ) : (
+        <span className="shrink-0 text-muted">{runBlock && !trial && saved ? runBlock : steps.find((x) => !x.done)?.hint}</span>
+      )}
+    </div>
+  ) : null;
+
   const panelLeg = panel?.startsWith("leg:") ? panel.slice(4) : null;
 
   return (
     <StudioCtx.Provider value={ui}>
+     <NextStepCtx.Provider value={nextAction}>
       <div className="flex h-full min-h-0 flex-col">
         {toolbar}
+        {pathBar}
         <div
           className="relative flex-1 min-h-0"
           onDragOver={(e) => {
@@ -484,6 +595,7 @@ function Studio() {
                 colorOf={colorOf}
                 runBlock={runBlock}
                 isClaimable={claimable !== null && sim.lamports === claimable}
+                claimable={claimable}
                 onRun={() => {
                   stopSim();
                   setResume(null);
@@ -525,10 +637,27 @@ function Studio() {
         }
       >
         <Input value={simAmount} onChange={(e) => setSimAmount(e.target.value.replace(/[^0-9.]/g, ""))} suffix="SOL" mono inputMode="decimal" aria-label="Claim amount in SOL" />
-        {claimable !== null && (
-          <button className="mt-2 text-[12.5px] text-orange hover:underline" onClick={() => setSimAmount((Number(claimable) / 1e9).toString())}>
-            Use what&apos;s claimable now · {sol(claimable)}
-          </button>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {claimable !== null && (
+            <button
+              className={cn("press h-7 rounded-full border px-3 text-[12px]", simAmount === (Number(claimable) / 1e9).toString() ? "border-orange bg-orange-soft text-orange" : "border-line hover:bg-hover")}
+              onClick={() => setSimAmount((Number(claimable) / 1e9).toString())}
+            >
+              Claimable now · {sol(claimable)}
+            </button>
+          )}
+          {["0.5", "1", "5", "25"].map((v) => (
+            <button
+              key={v}
+              className={cn("press h-7 rounded-full border px-3 text-[12px] mono", simAmount === v ? "border-orange bg-orange-soft text-orange" : "border-line hover:bg-hover")}
+              onClick={() => setSimAmount(v)}
+            >
+              {v} SOL
+            </button>
+          ))}
+        </div>
+        {claimable !== null && Number(simAmount) > 0 && BigInt(Math.round(Number(simAmount) * 1e9)) !== claimable && (
+          <p className="mt-2.5 text-[12px] text-muted">A what-if amount: useful to see how the split behaves as fees grow. Destinations below their minimum stay in your wallet.</p>
         )}
       </Modal>
 
@@ -540,9 +669,11 @@ function Studio() {
         onClose={() => {
           setRunOpen(false);
           setResume(null);
+          setPathTick((n) => n + 1);
           if (draft.coin) void draft.check(draft.coin.coin.mint);
         }}
       />
+     </NextStepCtx.Provider>
     </StudioCtx.Provider>
   );
 }
@@ -573,10 +704,12 @@ function SimResults({
   colorOf,
   runBlock,
   isClaimable,
+  claimable,
   onRun,
   onRerun,
   onClose,
 }: {
+  claimable: bigint | null;
   draft: FlowDraft;
   lamports: bigint;
   preview: Record<string, PreviewRow>;
@@ -594,7 +727,7 @@ function SimResults({
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 16 }}
       transition={{ type: "spring", stiffness: 420, damping: 36 }}
-      className="absolute top-4 right-4 bottom-4 z-10 w-[360px] glass rounded-[20px] shadow-md flex flex-col overflow-hidden"
+      className="absolute top-4 right-4 bottom-4 z-10 w-[360px] glass-panel rounded-[20px] shadow-md flex flex-col overflow-hidden"
     >
       <div className="px-5 pt-4 pb-3 border-b border-line">
         <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-orange">Simulation</div>
@@ -637,7 +770,9 @@ function SimResults({
         <div className="flex-1" />
         <Tooltip content={runBlock ?? (isClaimable ? "Run it for real" : "A real run uses what's claimable now")}>
           <span>
-            <Button variant="primary" disabled={!!runBlock} onClick={onRun}><Rocket className="size-3.5" /> Run for real</Button>
+            <Button variant="primary" disabled={!!runBlock} onClick={onRun}>
+              <Rocket className="size-3.5" /> {isClaimable || claimable === null ? "Run for real" : `Run for real · ${sol(claimable, 4)}`}
+            </Button>
           </span>
         </Tooltip>
       </div>

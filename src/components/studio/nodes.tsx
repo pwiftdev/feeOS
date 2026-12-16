@@ -14,7 +14,7 @@ function Glyph({ tone, children }: { tone: { fg: string; bg: string }; children:
   return (
     <span
       className="relative size-9 rounded-[11px] flex items-center justify-center shrink-0 [&>svg]:size-[17px] shadow-[inset_0_1px_0_rgba(255,255,255,0.6),inset_0_0_0_1px_rgba(0,0,0,0.04)]"
-      style={{ color: tone.fg, background: `linear-gradient(160deg, rgba(255,255,255,0.7) 0%, ${tone.bg} 55%), ${tone.bg}` }}
+      style={{ color: tone.fg, background: `linear-gradient(160deg, var(--glyph-sheen) 0%, ${tone.bg} 55%), ${tone.bg}` }}
     >
       {children}
     </span>
@@ -87,7 +87,7 @@ export const SourceNode = memo(function SourceNode({ id, selected }: NodeProps<S
           </div>
           <div className="flex items-baseline justify-between mt-1.5">
             <span className="mono text-[18px] font-semibold tracking-[-0.03em]">{ui.claim !== null ? sol(ui.claim, 4).replace(" SOL", "") : "—"}</span>
-            <span className="text-[11.5px] text-muted">SOL claimable</span>
+            <span className="text-[11.5px] text-muted">{ui.sim ? "SOL · simulated" : "SOL claimable"}</span>
           </div>
           <div className="mt-2.5 pt-2.5 border-t border-line text-[11.5px] text-muted flex items-center justify-between gap-2">
             <span className="truncate">Creator vault · {ui.wallet ? short(ui.wallet) : "—"}</span>
@@ -170,7 +170,9 @@ export const LegNode = memo(function LegNode({ id, data, selected }: NodeProps<S
         ? leg.address ? `Jupiter → USDC → ${short(leg.address, 4, 4)}` : "Set the receiving wallet"
         : leg.type === "buyback_burn"
           ? `${ui.coin?.coin.graduated ? "PumpSwap" : "Bonding curve"} buy, then burn`
-          : ui.coin && !ui.coin.coin.graduated ? "Waits for graduation" : "PumpSwap pool · LP to you";
+          : leg.type === "holder_rewards"
+            ? "SOL → holders by token balance"
+            : ui.coin && !ui.coin.coin.graduated ? "Waits for graduation" : "PumpSwap pool · LP to you";
   const btn = "press size-7 flex items-center justify-center rounded-[8px] text-muted hover:text-fg hover:bg-hover";
   return (
     <div className={cn("group relative w-[250px] transition-opacity duration-200", (dim || (ui.sim && skipped)) && "opacity-35")}>

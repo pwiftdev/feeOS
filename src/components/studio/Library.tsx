@@ -9,7 +9,7 @@ import { cn } from "@/lib/format";
 import { Tooltip } from "../ui";
 import { KIND_TONE, LEG_CATEGORY } from "./context";
 
-const ORDER: LegType[] = ["buyback_burn", "liquidity", "usdc", "wallet"];
+const ORDER: LegType[] = ["holder_rewards", "buyback_burn", "liquidity", "usdc", "wallet"];
 
 export function Library({
   open,
@@ -38,7 +38,7 @@ export function Library({
       initial={{ opacity: 0, x: -12 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ type: "spring", stiffness: 420, damping: 36 }}
-      className="absolute top-4 left-4 bottom-4 z-10 w-[248px] glass rounded-[20px] shadow-md flex flex-col overflow-hidden"
+      className="absolute top-4 left-4 bottom-4 z-10 w-[248px] glass-panel rounded-[20px] shadow-md flex flex-col overflow-hidden"
     >
       <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2">
         <div>
@@ -68,7 +68,7 @@ export function Library({
               title={why ?? m.blurb}
               className={cn("group flex items-center gap-2.5 px-1.5 py-1.5 rounded-[11px] transition-all", why ? "opacity-45 cursor-not-allowed" : "cursor-grab active:cursor-grabbing hover:bg-surface hover:shadow-xs")}
             >
-              <span className="size-8 rounded-[9px] flex items-center justify-center shrink-0 [&>svg]:size-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),inset_0_0_0_1px_rgba(0,0,0,0.04)]" style={{ color: tone.fg, background: `linear-gradient(160deg, rgba(255,255,255,0.7) 0%, ${tone.bg} 55%), ${tone.bg}` }}>
+              <span className="size-8 rounded-[9px] flex items-center justify-center shrink-0 [&>svg]:size-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),inset_0_0_0_1px_rgba(0,0,0,0.04)]" style={{ color: tone.fg, background: `linear-gradient(160deg, var(--glyph-sheen) 0%, ${tone.bg} 55%), ${tone.bg}` }}>
                 <I strokeWidth={2} />
               </span>
               <span className="flex-1 min-w-0">

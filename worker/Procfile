@@ -1,3 +1,5 @@
 release: npm run db:migrate -- --if-configured
 web: npm start
 worker: npm run fees:watch
+
+automation: npm run automation:watch

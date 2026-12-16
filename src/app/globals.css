@@ -38,9 +38,11 @@
   --grid-dot: #d9d9d4;
   --chart-grid: #efefec;
   color-scheme: light;
+  --glyph-sheen: rgba(255, 255, 255, 0.7);
 }
 
 .dark {
+  --glyph-sheen: rgba(255, 255, 255, 0.05);
   --bg: #0c0c0b;
   --bg-sunken: #080808;
   --surface: #151514;
@@ -158,6 +160,14 @@ body {
   background: var(--glass);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-line);
+}
+
+/* Floating panels over the canvas: glassy, but opaque enough that nodes never show through text. */
+.glass-panel {
+  background: color-mix(in srgb, var(--surface) 98%, transparent);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid var(--glass-line);
 }
 

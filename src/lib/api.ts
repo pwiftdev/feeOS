@@ -1,3 +1,5 @@
+import type { Airdrop, AirdropInput, AirdropQuote } from "./airdrop";
+
 export interface Session {
   wallet: string;
   expiresAt: string;
@@ -19,12 +21,13 @@ export interface Challenge {
   };
 }
 
-export type LegType = "wallet" | "usdc" | "buyback_burn" | "liquidity";
+export type LegType = "wallet" | "usdc" | "buyback_burn" | "liquidity" | "holder_rewards";
 export type Leg =
   | { type: "wallet"; label: string; address: string; bps: number }
   | { type: "usdc"; label: string; address: string; bps: number }
   | { type: "buyback_burn"; bps: number }
-  | { type: "liquidity"; bps: number };
+  | { type: "liquidity"; bps: number }
+  | { type: "holder_rewards"; bps: number };
 
 export interface Coin {
   mint: string;
@@ -74,6 +77,7 @@ export interface Allocation {
   bps: number;
   lamports: string;
   skipped: boolean;
+  reason?: string;
 }
 export type RunStatus = "prepared" | "running" | "completed" | "partial" | "failed" | "expired";
 export interface Run {
@@ -89,6 +93,41 @@ export interface Run {
   updatedAt: string;
 }
 
+export interface Automation {
+  mint: string;
+  projectWallet: string;
+  flowVersion: number;
+  legs: Extract<Leg, { type: "wallet" }>[];
+  minimumClaimLamports: string;
+  maximumPayoutLamports: string;
+  gasTargetLamports: string;
+  feeReserveLamports: string;
+  state: "setup" | "active" | "blocked" | "cancelled";
+  paused: boolean;
+  creditLamports: string;
+  carriedLamports: string;
+  gasLamports: string | null;
+  lowGas: boolean;
+  consecutiveFailures: number;
+  lastPayoutAt: string | null;
+  cancelledAt: string | null;
+  refundedAt: string | null;
+  note: string | null;
+}
+
+type SetupStep = "create" | "lock";
+
+interface AutomationStatus {
+  deployment: Automation | null;
+  ready: boolean;
+  setup: {
+    balanceLamports: string;
+    fundingLamports: string;
+    redirected: boolean;
+    nextStep: SetupStep | null;
+  } | null;
+}
+
 export interface ExplorerFlow {
   mint: string;
   name: string;
@@ -102,8 +141,41 @@ export interface ExplorerFlow {
 }
 
 const errors: Record<string, string> = {
+  airdrop_batch_pending: "This airdrop changed or a batch is still being sent. Refresh its status.",
+  airdrop_blockhash_expired: "The signed batches expired before they were sent. Sign a fresh set.",
+  airdrop_cost_changed: "The estimated SOL cost increased. Review a new estimate before continuing.",
+  airdrop_in_progress: "Finish or stop your current airdrop first.",
+  airdrop_not_found: "That airdrop was not found.",
+  airdrop_simulation_failed: "Solana rejected this batch in simulation. Check that you still have enough tokens and SOL before trying again.",
+  insufficient_airdrop_sol: "Your wallet needs more SOL to cover the estimated fees and token-account rent while staying rent-exempt.",
+  insufficient_airdrop_tokens: "Your wallet's associated token account needs more spendable tokens.",
+  invalid_airdrop_amount: "Enter a positive amount per wallet that fits the token's precision and supply limits.",
+  invalid_airdrop_cost: "The cost estimate is missing. Estimate the airdrop again.",
+  invalid_airdrop_count: "Enter between 1 and 500 recipient wallets.",
+  invalid_airdrop_mint: "Enter a valid SPL token mint.",
+  invalid_airdrop_recipient: "Each recipient must be a Solana wallet other than your own.",
+  invalid_airdrop_token_account: "A recipient's token account is frozen or cannot receive this token.",
+  unsupported_airdrop_mint: "This token has extensions that the airdrop does not support.",
+  automation_locked: "This coin has a permanent automation. Its split is locked and the flow can no longer be edited.",
+  automation_in_setup: "This coin is being set up for permanent automation. Cancel the setup before editing the flow.",
+  automation_redirected: "Pump already redirects this coin's fees to the project wallet. Finish deploying instead of cancelling.",
+  automation_lock_pending: "A prepared permanent redirect could still land. Wait about two minutes, then cancel again.",
+  automation_not_found: "No automation exists for this coin.",
+  automation_needs_funding: "Wait for at least 0.05 SOL to finalize in the project wallet.",
+  automation_setup_changed: "The on-chain setup has changed. Check the latest status.",
+  automation_setup_expired: "The unsigned setup expired. Check status and prepare it again.",
+  automation_trial_required: "Simulate and complete a real run of the current saved version. Wait for it to finalize.",
+  automation_unavailable: "Permanent deployment is currently unavailable.",
+  automation_wallet_splits_only: "Permanent deployment requires 100% split between one to five SOL wallet destinations.",
+  automation_worker_unavailable: "The automation worker is offline. Wait before funding or redirecting fees.",
+  fee_route_unverified: "Pump has yet to finalize the fee redirect to this project wallet.",
+  invalid_automation_threshold: "The claim threshold must be between 0.002 and 1 SOL, with at least 0.001 SOL per destination.",
+  trial_simulation_failed: "Solana rejected the claim simulation. Check the wallet balance and destinations.",
   auth_rate_limit: "Too many sign-in attempts. Wait a minute and try again.",
   busy: "feeOS is busy. Try again in a few seconds.",
+  holder_snapshot_too_large: "This coin has too many token accounts to snapshot.",
+  invalid_holder_snapshot: "The holder snapshot could not be verified. Try again.",
+  no_holder_rewards: "No eligible holder would receive the 0.001 SOL minimum. Increase the reward share or wait for more fees.",
   buy_over_budget: "The pool price moved while preparing. Try again.",
   buy_too_small: "A buyback or liquidity share is too small for this pool.",
   claim_not_confirmed: "The claim step did not confirm, so there is nothing to retry. Start a new run.",
@@ -160,6 +232,29 @@ export function errorMessage(error: unknown) {
   return "Could not reach feeOS. Check your connection and try again.";
 }
 
+/** An airdrop error that names the recipient it refers to (server codes look like `code:index`). */
+export class AirdropRecipientError extends ApiError {
+  readonly index: number;
+  readonly address: string | undefined;
+  constructor(status: number, code: string, index: number, address?: string) {
+    super(status, code);
+    this.index = index;
+    this.address = address;
+    this.message = `${this.message} Wallet #${index + 1}${address ? `: ${address}` : ""}.`;
+  }
+}
+
+async function airdropRecipient<T>(input: AirdropInput, pending: Promise<T>) {
+  try {
+    return await pending;
+  } catch (error) {
+    const match = error instanceof ApiError ? /^([a-z_]+):(\d+)$/.exec(error.code) : null;
+    if (!match || !(error instanceof ApiError)) throw error;
+    const index = Number(match[2]);
+    throw new AirdropRecipientError(error.status, match[1], index, input.recipients[index]);
+  }
+}
+
 export function createApi(origin: string) {
   async function request<T>(
     path: string,
@@ -190,6 +285,25 @@ export function createApi(origin: string) {
     signIn: (challengeId: string, wallet: string, signature: string) =>
       request<Session>("/v1/auth/sessions", "POST", { challengeId, wallet, signature }),
     signOut: () => request<{ signedOut: boolean }>("/v1/auth/session", "DELETE"),
+    latestAirdrop: (signal?: AbortSignal) =>
+      request<{ airdrop: Airdrop | null }>("/v1/airdrops", "GET", undefined, signal),
+    quoteAirdrop: (input: AirdropInput) =>
+      airdropRecipient(input, request<AirdropQuote>("/v1/airdrops/quote", "POST", input)),
+    createAirdrop: (input: AirdropInput, maxLamports: number) =>
+      airdropRecipient(input, request<Airdrop>("/v1/airdrops", "POST", { ...input, maxLamports })),
+    /** Prepares up to ten unsent batches from `from` onward, for one wallet prompt. */
+    prepareAirdropBatches: (id: string, from = 0) =>
+      request<{ transactions: { index: number; transaction: string }[] }>(
+        `/v1/airdrops/${id}/batches/${from}/prepare`,
+        "POST",
+        {},
+      ),
+    submitAirdropBatch: (id: string, index: number, transaction: string) =>
+      request<Airdrop>(`/v1/airdrops/${id}/batches/${index}/submit`, "POST", { transaction }),
+    rebroadcastAirdrop: (id: string) =>
+      request<Airdrop>(`/v1/airdrops/${id}/rebroadcast`, "POST", {}),
+    stopAirdrop: (id: string) =>
+      request<Airdrop>(`/v1/airdrops/${id}/stop`, "POST", {}),
     coin: (mint: string, signal?: AbortSignal) =>
       request<CoinInfo>(`/v1/coins/${encodeURIComponent(mint)}`, "GET", undefined, signal),
     flow: (signal?: AbortSignal) =>
@@ -201,6 +315,20 @@ export function createApi(origin: string) {
     submitStep: (id: string, index: number, transaction: string) =>
       request<{ run: Run }>(`/v1/runs/${id}/steps/${index}`, "POST", { transaction }),
     retryRun: (id: string) => request<{ run: Run }>(`/v1/runs/${id}/retry`, "POST", {}),
+    automations: (signal?: AbortSignal) =>
+      request<{ deployments: Automation[] }>("/v1/automations", "GET", undefined, signal),
+    automation: (mint: string, signal?: AbortSignal) =>
+      request<AutomationStatus>(`/v1/automations/${encodeURIComponent(mint)}`, "GET", undefined, signal),
+    provisionAutomation: (mint: string, trialRun: string, thresholdLamports: number) =>
+      request<Automation>(`/v1/automations/${encodeURIComponent(mint)}/provision`, "POST", { trialRun, thresholdLamports }),
+    prepareAutomation: (mint: string, step: SetupStep, confirmedWallet: string) =>
+      request<{ unsignedTransactionBase64: string }>(`/v1/automations/${encodeURIComponent(mint)}/prepare`, "POST", { step, confirmedWallet }),
+    submitAutomation: (mint: string, step: SetupStep, transaction: string) =>
+      request<{ signature: string; acknowledged: boolean }>(`/v1/automations/${encodeURIComponent(mint)}/submit`, "POST", { step, transaction }),
+    activateAutomation: (mint: string, confirmedWallet: string) =>
+      request<Automation>(`/v1/automations/${encodeURIComponent(mint)}/activate`, "POST", { confirmedWallet }),
+    cancelAutomation: (mint: string) =>
+      request<Automation>(`/v1/automations/${encodeURIComponent(mint)}/cancel`, "POST", {}),
     explorer: (signal?: AbortSignal) => request<{ flows: ExplorerFlow[] }>("/v1/explorer", "GET", undefined, signal),
     explorerCoin: (mint: string, signal?: AbortSignal) =>
       request<{ flow: ExplorerFlow & { version: number }; runs: Run[] }>(
