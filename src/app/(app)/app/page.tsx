@@ -149,8 +149,8 @@ export default function OverviewPage() {
             </div>
           </div>
         </div>
-        <div className={cn("relative mt-3 -mx-1 pb-3", stats.series.length ? "h-[200px] sm:h-[240px]" : "h-[120px] sm:h-[240px]")}>
-          {runs === null ? <div className="px-6 h-full pb-8"><Skeleton className="h-full w-full" /></div> : <RoutedChart series={stats.series} />}
+        <div className={cn("relative mt-3 -mx-1 pb-3", stats.series.length ? "h-[200px] sm:h-[240px]" : "h-3 sm:h-[104px]")}>
+          {runs === null ? <div className="px-6 h-full pb-8"><Skeleton className="h-full w-full" /></div> : <div className={stats.series.length ? "h-full" : "hidden sm:block h-full"}><RoutedChart series={stats.series} /></div>}
         </div>
       </div>
 
@@ -168,7 +168,7 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid gap-4 mt-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <Card className="xl:col-span-2 min-w-0">
           <CardHeader
             title="Live flow"
             subtitle={claimable ? `What a run would do with the ${sol(claimable)} claimable now` : "Your saved split"}

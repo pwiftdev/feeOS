@@ -67,7 +67,7 @@ export function FeeState() {
           <div className="mt-12 grid gap-5 lg:grid-cols-12">
             <div className="rounded-[24px] border border-[#E8E8E5] bg-white p-7 lg:col-span-5">
               <div className="text-[12px] uppercase tracking-[0.1em] text-[#737373]">Creator fees claimed</div>
-              <div className="mt-2 text-[clamp(40px,5vw,64px)] font-semibold tracking-[-0.04em] text-[#090B0E]">{sol(ready.stats.claimed, 3)} <span className="text-[0.45em] text-[#737373]">SOL</span></div>
+              <div className="mt-2 text-[clamp(40px,5vw,64px)] font-semibold tracking-[-0.04em] text-[#090B0E]">{(Number(ready.stats.claimed) / 1e9).toLocaleString("en-US", { maximumFractionDigits: 3 })} <span className="text-[0.45em] text-[#737373]">SOL</span></div>
               <dl className="mt-6 grid grid-cols-2 gap-4 text-[13.5px]">
                 <div><dt className="text-[#737373]">Claims</dt><dd className="mt-0.5 text-[18px] font-semibold text-[#090B0E]">{ready.runs}</dd></div>
                 <div><dt className="text-[#737373]">Transactions</dt><dd className="mt-0.5 text-[18px] font-semibold text-[#090B0E]">{ready.stats.transactions}</dd></div>
@@ -93,7 +93,7 @@ export function FeeState() {
                             <div className="text-[12.5px] text-[#737373]">{WHAT[d.type]}</div>
                           </div>
                           <div className="shrink-0 text-right">
-                            <div className="text-[15.5px] font-semibold tabular-nums text-[#090B0E]">{sol(d.lamports, 3)} SOL</div>
+                            <div className="text-[15.5px] font-semibold tabular-nums text-[#090B0E]">{sol(d.lamports, 3)}</div>
                             <div className="text-[12.5px] tabular-nums text-[#737373]">{share.toFixed(0)}%</div>
                           </div>
                         </div>

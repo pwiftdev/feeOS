@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { PanelLeft, LogOut, Wallet } from "lucide-react";
+import { ArrowRight, PanelLeft, LogOut, Wallet } from "lucide-react";
+import { useSetup } from "@/components/feeos/useSetup";
 import { NAV, NAV_BOTTOM, type NavItem } from "./nav";
 import { useSession } from "@/components/session/Session";
 import { LogoMark, MenuItem, MenuLabel, Popover, StatusDot, TokenAvatar, Tooltip } from "../ui";
@@ -44,30 +45,75 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
   );
 }
 
-export function CoinBadge({ collapsed }: { collapsed: boolean }) {
+export function CoinBadge({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { flow, session } = useSession();
+  const setup = useSetup();
   if (!session) return null;
   const name = flow ? flow.name || "Your coin" : "No coin yet";
-  const content = (
-    <Link
-      href="/flow"
-      className={cn(
-        "press w-full flex items-center gap-2.5 rounded-[12px] border transition-colors",
-        collapsed ? "justify-center p-1.5 border-transparent hover:bg-hover" : "p-2 pr-2.5 bg-surface border-line hover:border-line-strong shadow-xs",
-      )}
-    >
+  const complete = setup.ready && !setup.current;
+  const pct = (setup.done / setup.total) * 100;
+  const href = setup.current?.href ?? "/app";
+  const ring = (
+    <span className="relative shrink-0">
       <TokenAvatar name={flow?.symbol || name} hue={hueFor(flow?.mint ?? "")} size={collapsed ? 28 : 30} />
-      {!collapsed && (
+      {setup.ready && (
+        <svg className="absolute -inset-[3px] -rotate-90" viewBox="0 0 36 36" aria-hidden>
+          <circle cx="18" cy="18" r="16.5" fill="none" stroke="currentColor" strokeWidth="2" className="text-line" />
+          <motion.circle
+            cx="18" cy="18" r="16.5" fill="none" strokeWidth="2" strokeLinecap="round"
+            className={complete ? "stroke-pos" : "stroke-orange"}
+            strokeDasharray={2 * Math.PI * 16.5}
+            initial={false}
+            animate={{ strokeDashoffset: 2 * Math.PI * 16.5 * (1 - pct / 100) }}
+            transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }}
+          />
+        </svg>
+      )}
+    </span>
+  );
+  if (collapsed)
+    return (
+      <Tooltip content={complete ? `${name} · automated` : setup.current ? `Next: ${setup.current.next}` : name} side="right" className="w-full">
+        <Link href={href} onClick={onNavigate} className="press w-full flex justify-center p-1.5 rounded-[12px] hover:bg-hover">{ring}</Link>
+      </Tooltip>
+    );
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      className="press group block rounded-[14px] border border-line bg-surface p-2.5 shadow-xs transition-colors hover:border-line-strong"
+    >
+      <span className="flex items-center gap-2.5">
+        {ring}
         <span className="flex-1 min-w-0 text-left">
           <span className="block text-[13.5px] font-semibold truncate leading-tight">{name}</span>
           <span className="block mono text-[11.5px] text-muted leading-tight mt-0.5">
-            {flow ? (flow.symbol ? `$${flow.symbol}` : short(flow.mint)) : "Set up your flow"}
+            {flow ? (flow.symbol ? `$${flow.symbol}` : short(flow.mint)) : "Let's set it up"}
           </span>
+        </span>
+      </span>
+      {setup.ready && (
+        <span className="mt-2.5 block border-t border-line pt-2">
+          {complete ? (
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-pos">
+              <StatusDot tone="pos" pulse /> Automated · runs on its own
+            </span>
+          ) : (
+            <>
+              <span className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-faint">
+                <span>Setup</span>
+                <span>{setup.done}/{setup.total}</span>
+              </span>
+              <span className="mt-1 flex items-center gap-1 text-[12.5px] font-medium text-fg-2 group-hover:text-orange">
+                <span className="truncate">{setup.current?.next}</span>
+                <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </>
+          )}
         </span>
       )}
     </Link>
   );
-  return collapsed ? <Tooltip content={name} side="right" className="w-full">{content}</Tooltip> : content;
 }
 
 function hueFor(text: string) {
@@ -154,7 +200,7 @@ export function Sidebar({ mobileOpen, onClose, collapsed, onToggle: toggle }: { 
           )}
         </div>
         <div className={cn("px-3 pb-2", c && "px-2")}>
-          <CoinBadge collapsed={c} />
+          <CoinBadge collapsed={c} onNavigate={isMobile ? onClose : undefined} />
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-3">
           {NAV.map((g) => (

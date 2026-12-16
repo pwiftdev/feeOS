@@ -1,7 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ChevronRight, Menu, Moon, Sun, Wallet } from "lucide-react";
+import { ChevronRight, Menu, Moon, Search, Sun, Wallet } from "lucide-react";
+import { PaletteHint, usePalette } from "./CommandPalette";
+import { toast } from "@/store/useToast";
 import { useApp } from "@/store/useApp";
 import { useSession } from "@/components/session/Session";
 import { labelFor } from "./nav";
@@ -27,6 +29,22 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         )}
         <span className="font-medium text-fg truncate">{labelFor(pathname)}</span>
       </div>
+      <button
+        onClick={() => usePalette.getState().set(true)}
+        className="press hidden md:inline-flex items-center gap-2 h-9 w-[220px] pl-3 pr-1.5 rounded-[11px] border border-line bg-surface text-[13px] text-faint hover:border-line-strong hover:text-muted transition-colors"
+        aria-label="Search pages and actions"
+      >
+        <Search className="size-3.5" />
+        <span className="flex-1 text-left">Jump to…</span>
+        <PaletteHint />
+      </button>
+      <button
+        onClick={() => usePalette.getState().set(true)}
+        className="md:hidden press size-9 flex items-center justify-center rounded-[11px] text-muted hover:text-fg hover:bg-hover"
+        aria-label="Search pages and actions"
+      >
+        <Search className="size-[18px]" />
+      </button>
       <Tooltip content={theme === "dark" ? "Light mode" : "Dark mode"} side="bottom">
         <button
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -42,9 +60,14 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         </Button>
       )}
       {session && (
-        <span className="hidden sm:inline-flex items-center gap-2 h-9 px-3 rounded-[11px] border border-line text-[12.5px] mono text-fg-2">
-          <span className="size-1.5 rounded-full bg-pos" /> {short(session.wallet)}
-        </span>
+        <Tooltip content="Copy wallet address" side="bottom">
+          <button
+            onClick={() => void navigator.clipboard?.writeText(session.wallet).then(() => toast.success("Wallet address copied"))}
+            className="press hidden sm:inline-flex items-center gap-2 h-9 px-3 rounded-[11px] border border-line text-[12.5px] mono text-fg-2 hover:border-line-strong hover:text-fg transition-colors"
+          >
+            <span className="size-1.5 rounded-full bg-pos" /> {short(session.wallet)}
+          </button>
+        </Tooltip>
       )}
     </header>
   );

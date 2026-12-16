@@ -8,6 +8,7 @@ import { Topbar } from "./Topbar";
 import { useApp } from "@/store/useApp";
 import { cn } from "@/lib/format";
 import { ConnectModal } from "@/components/session/ConnectModal";
+import { CommandPalette } from "./CommandPalette";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const storedCollapsed = useApp((s) => s.sidebarCollapsed);
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className={cn("flex-1 min-w-0", fullBleed ? "md:min-h-0" : "px-4 md:px-8 py-7 max-w-[1240px] w-full mx-auto")}>{children}</main>
       </motion.div>
       <ConnectModal />
+      <CommandPalette />
     </div>
   );
 }

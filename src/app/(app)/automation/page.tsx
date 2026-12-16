@@ -9,7 +9,7 @@ import { Badge, Button, Card, CopyButton, Input, Skeleton } from "@/components/u
 import { errorMessage, sol, solscanTx, type Api, type Automation } from "@/lib/api";
 import { cn, short } from "@/lib/format";
 import { LEG_META } from "@/components/feeos/legs";
-import { Check as CheckIcon, Circle, Lock, ShieldAlert } from "lucide-react";
+import { ArrowRight, Check as CheckIcon, Circle, Lock, Repeat2, Rocket, ShieldAlert, Wallet, Workflow } from "lucide-react";
 
 type Status = Awaited<ReturnType<Api["automation"]>>;
 
@@ -179,7 +179,7 @@ function AutomationWorkspace() {
         </label>
       )}
       {error && <p role="alert" className="text-sm text-neg">{error}</p>}
-      {!mint && !error && <Link className="text-sm text-orange underline" href="/flow">Build a flow in Flow Studio</Link>}
+      {!mint && !error && <AutomationIntro />}
       {status && restartable && (
         <Card className="p-5 sm:p-6">
           <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Ready to deploy?</h2>
@@ -251,7 +251,7 @@ function AutomationWorkspace() {
               </li>
             ))}
           </ul>
-          <p className="text-sm text-muted">Claims from {sol(deployment.minimumClaimLamports)} SOL · Up to {sol(deployment.maximumPayoutLamports)} SOL per payout</p>
+          <p className="text-sm text-muted">Claims from {sol(deployment.minimumClaimLamports)} · Up to {sol(deployment.maximumPayoutLamports)} per payout</p>
           <div className="space-y-1">
             <h3 className="text-sm font-medium">feeOS-managed project wallet</h3>
             <div className="flex flex-wrap items-center gap-2">
@@ -262,13 +262,13 @@ function AutomationWorkspace() {
           {deployment.note && <p role="status" className="text-sm text-warn">{deployment.note}</p>}
           {(deployment.state === "active" || deployment.state === "blocked") && (
             <div className="space-y-2 border-t border-line pt-4 text-sm">
-              <p>Waiting to be paid: {sol((BigInt(deployment.creditLamports) + BigInt(deployment.carriedLamports)).toString())} SOL
-                {deployment.gasLamports !== null && <> · Gas: {sol(deployment.gasLamports)} SOL</>}
+              <p>Waiting to be paid: {sol((BigInt(deployment.creditLamports) + BigInt(deployment.carriedLamports)).toString())}
+                {deployment.gasLamports !== null && <> · Gas: {sol(deployment.gasLamports)}</>}
               </p>
-              <p className="text-muted">The wallet keeps {sol(deployment.gasTargetLamports)} SOL for network fees. Any SOL above that and above what is owed is paid through the split. A destination that cannot yet receive a very small amount has it carried to the next payout.</p>
+              <p className="text-muted">The wallet keeps {sol(deployment.gasTargetLamports)} for network fees. Any SOL above that and above what is owed is paid through the split. A destination that cannot yet receive a very small amount has it carried to the next payout.</p>
               {deployment.lowGas && (
                 <p role="alert" className="text-warn">
-                  Gas is low. Send SOL to the project wallet to bring its gas back to {sol(deployment.gasTargetLamports)} SOL. Until then, network fees are taken from claimed fees so payouts keep running.
+                  Gas is low. Send SOL to the project wallet to bring its gas back to {sol(deployment.gasTargetLamports)}. Until then, network fees are taken from claimed fees so payouts keep running.
                 </p>
               )}
             </div>
@@ -282,7 +282,7 @@ function AutomationWorkspace() {
           )}
           {setup && (
             <div className="space-y-3 border-t border-line pt-4">
-              <p className="text-sm">Fund the project wallet with {sol(setup.fundingLamports)} SOL for network costs. Finalized balance is {sol(setup.balanceLamports)} SOL.</p>
+              <p className="text-sm">Fund the project wallet with {sol(setup.fundingLamports)} for network costs. Finalized balance is {sol(setup.balanceLamports)}.</p>
               <ol className="space-y-2 rounded-[12px] border border-line p-3.5 text-[13px]">
                 {[
                   { n: 1, done: nextStep !== "create", title: "Create the fee share on Pump", body: "Sets up fee sharing for your coin. Fees still go to your own wallet after this step, so nothing is redirected yet." },
@@ -355,7 +355,44 @@ function AutomationWorkspace() {
 
 export default function AutomationPage() {
   const { loading, session } = useSession();
-  if (loading) return <div className="p-8"><Skeleton className="h-64 w-full" /></div>;
-  if (!session) return <div className="p-8"><Welcome /></div>;
+  if (loading) return <Skeleton className="h-64 w-full" />;
+  if (!session) return <Welcome />;
   return <AutomationWorkspace key={session.wallet} />;
+}
+
+// Shown before a creator has a flow: what automation does and the one thing to do first.
+function AutomationIntro() {
+  const steps = [
+    { icon: <Workflow />, title: "Design and run once", body: "Save a flow in Flow Studio and run it once with your own wallet, so you see exactly what will happen." },
+    { icon: <Wallet />, title: "Fund a project wallet", body: "feeOS creates a wallet for your coin. You send 0.05 SOL for network fees and redirect your Pump fees to it." },
+    { icon: <Repeat2 />, title: "It runs on its own", body: "Whenever enough fees build up, the worker claims them and runs every step of your split. No more manual runs." },
+  ];
+  return (
+    <Card className="relative overflow-hidden p-6 sm:p-8">
+      <div className="pointer-events-none absolute -right-24 -top-28 size-72 rounded-full bg-orange/10 blur-3xl" />
+      <div className="relative">
+        <span className="glass-orange flex size-11 items-center justify-center rounded-[14px] text-white [&>svg]:relative [&>svg]:z-[1] [&>svg]:size-5"><Rocket /></span>
+        <h2 className="mt-4 text-[22px] font-semibold tracking-[-0.025em]">Set it once. It routes forever.</h2>
+        <p className="mt-1.5 max-w-[560px] text-[14px] leading-6 text-muted">
+          Automation hands a flow you have already tested to the feeOS worker. Start by designing your flow; this page walks you through the rest when you are ready.
+        </p>
+        <ol className="mt-6 grid gap-3 sm:grid-cols-3">
+          {steps.map((step, i) => (
+            <li key={step.title} className="rounded-[16px] border border-line bg-surface-2 p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex size-8 items-center justify-center rounded-[10px] bg-orange-soft text-orange [&>svg]:size-4">{step.icon}</span>
+                <span className="mono text-[11.5px] text-faint">0{i + 1}</span>
+              </div>
+              <div className="mt-3 text-[14px] font-semibold">{step.title}</div>
+              <p className="mt-1 text-[12.5px] leading-5 text-muted">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Link href="/flow"><Button variant="primary" size="lg">Design your flow <ArrowRight className="size-4" /></Button></Link>
+          <Link href="/docs" className="text-[13px] font-medium text-muted hover:text-fg">How automation works</Link>
+        </div>
+      </div>
+    </Card>
+  );
 }

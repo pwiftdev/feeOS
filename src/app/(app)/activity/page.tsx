@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download } from "lucide-react";
-import { Button, Card, PageHeader, Skeleton } from "@/components/ui";
+import Link from "next/link";
+import { ArrowRight, Download, History } from "lucide-react";
+import { Button, Card, Empty, PageHeader, Skeleton } from "@/components/ui";
 import { useSession } from "@/components/session/Session";
 import { Welcome } from "@/components/feeos/Welcome";
 import { RunRow } from "@/components/feeos/RunRow";
@@ -54,7 +55,12 @@ export default function ActivityPage() {
             {runs.map((r) => <RunRow key={r.id} run={r} onResume={setResume} />)}
           </div>
         ) : (
-          <p className="p-6 text-[13.5px] text-muted">No runs yet.</p>
+          <Empty
+            icon={<History />}
+            title="No runs yet"
+            body="Every claim and payout of your flow shows up here, each linked to its Solana transaction. Simulate your flow first, then run it once."
+            action={<Link href="/flow"><Button variant="primary">Open Flow Studio <ArrowRight className="size-4" /></Button></Link>}
+          />
         )}
       </Card>
       <RunDialog key={resume?.id ?? "none"} open={!!resume} resume={resume} onRetry={setResume} onClose={() => { setResume(null); void load(); }} />

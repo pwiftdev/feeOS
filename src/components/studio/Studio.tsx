@@ -205,6 +205,19 @@ function Studio() {
     greeted.current = true;
     window.setTimeout(() => select("source"), 450);
   }, [flow, draft.coin, draft.mint, select]);
+  // The first time the panel opens, show the whole flow beside it when it fits, so the
+  // destinations stay visible while the creator edits the coin. Later selections glide instead.
+  const framed = useRef(false);
+  useEffect(() => {
+    if (!panel || framed.current) return;
+    framed.current = true;
+    const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
+    if (!pane || pane.width - (libOpen ? 290 : 72) - 400 < 560) return;
+    const t = window.setTimeout(() => {
+      void rf.fitView({ padding: { top: "48px", bottom: "84px", left: libOpen ? "290px" : "72px", right: "400px" }, maxZoom: 1, duration: 450 });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [panel, libOpen, rf]);
 
   const FIT = useMemo<FitViewOptions<SNode>>(
     () => ({ padding: { top: "48px", bottom: "84px", left: libOpen ? "290px" : "72px", right: panel ? "400px" : "48px" }, maxZoom: 1, duration: 400 }),
