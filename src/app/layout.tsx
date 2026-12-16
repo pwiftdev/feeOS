@@ -8,7 +8,7 @@ import { Providers } from "@/components/Providers";
 export const metadata: Metadata = {
   title: { default: "feeOS — Route your Pump.fun creator fees", template: "%s · feeOS" },
   description:
-    "Claim your Pump.fun creator fees and split them in one signed run: payouts, buyback and burn, USDC treasury and PumpSwap liquidity. Non-custodial, on Solana mainnet.",
+    "Claim your Pump.fun creator fees and split them in one signed run: payouts, buyback and burn, USDC treasury and PumpSwap liquidity. Manual runs are non-custodial. Early, unaudited software on Solana mainnet.",
   icons: { icon: "/favicon.png", apple: "/brand/feeos-mark-256.png" },
 };
 

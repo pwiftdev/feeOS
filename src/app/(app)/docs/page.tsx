@@ -9,7 +9,7 @@ const SECTIONS: { id: string; icon: React.ReactNode; title: string; body: string
     title: "What feeOS does",
     body: [
       "Pump.fun pays creators a share of trading fees on their coins. Those fees wait in a creator vault on Solana until the creator claims them. feeOS claims them for you and splits them in the same run, following a flow you design.",
-      "Every run is a set of Solana transactions that your own wallet signs. feeOS builds them and sends them, but it never holds your SOL, never takes custody of your coin, and never asks for a seed phrase or private key.",
+      "Every run is a set of Solana transactions that your own wallet signs. feeOS builds them and sends them, but it never holds your SOL, never takes custody of your coin, and never asks for a seed phrase or private key. The exception is permanent automation, where fees pass through a project wallet whose key the feeOS server holds so the worker can route them without you. feeOS is not yet audited; read the Risk Disclosure before you use it.",
     ],
   },
   {

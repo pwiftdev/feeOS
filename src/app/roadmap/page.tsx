@@ -25,7 +25,7 @@ const PHASES: { status: Status; title: string; blurb: string; items: { name: str
     title: "Live on Solana mainnet",
     blurb: "Working today. Every item can be checked on-chain.",
     items: [
-      { name: "Non-custodial fee router", body: "Claim Pump.fun creator fees and split them in one run your own wallet signs: wallet payouts, buyback and burn, USDC treasury and PumpSwap liquidity. feeOS never holds your funds or asks for a key." },
+      { name: "Fee router", body: "Claim Pump.fun creator fees and split them in one run your own wallet signs: wallet payouts, buyback and burn, USDC treasury and PumpSwap liquidity. Manual runs never touch your keys or hold your funds." },
       { name: "Flow Studio", body: "Design a split on a visual canvas, simulate it against your coin, and run it. Every saved change is a new version." },
       { name: "Public explorer", body: "Every coin's split, runs and transactions, each linked to Solscan, so a community can verify where fees went." },
       { name: "Holder rewards and airdrops", body: "Pay fees out to a coin's holders, or send a one-off airdrop to up to 500 wallets, in transactions you sign." },
@@ -40,6 +40,7 @@ const PHASES: { status: Status; title: string; blurb: string; items: { name: str
     items: [
       { name: "Watching real deployments", body: "Reviewing each automated claim and payout on mainnet, fixing anything that retries, stalls or costs more than it should." },
       { name: "Complete automated history", body: "Automated runs now appear in Activity, Overview and the explorer. Next: burned-token totals and USDC amounts for automated cycles." },
+      { name: "A security audit", body: "feeOS is not yet independently audited. Getting the code and the automation wallet design reviewed is a priority before it handles large amounts." },
       { name: "Sturdier RPC and infrastructure", body: "Dedicated, paid RPC capacity for reads and archive lookups, and capacity checks as more coins are deployed." },
       { name: "Clearer setup", body: "Making the two-step Pump fee setup and the permanent lock impossible to misread." },
     ],

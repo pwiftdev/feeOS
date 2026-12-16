@@ -164,7 +164,7 @@ const FAQS = [
   },
   {
     q: "Who controls my funds?",
-    a: "You do. feeOS never takes custody: fees go from Pump.fun's creator vault through transactions you sign, straight to the destinations you chose. feeOS never asks for a private key or seed phrase.",
+    a: "For manual runs and airdrops, you do: your wallet signs every transaction and feeOS never holds your funds. Permanent automation is different: fees pass through a project wallet whose key the feeOS server holds, encrypted, until the worker routes them out. feeOS never asks for your private key or seed phrase, and the software is not yet audited. See the Risk Disclosure.",
   },
   {
     q: "Can my community verify where fees go?",
@@ -256,7 +256,7 @@ const COLS: { title: string; links: FLink[] }[] = [
   { title: "Product", links: [{ label: "Launch App", href: "/app" }, { label: "Flow", href: "/flow" }, { label: "Explorer", href: "/explorer" }] },
   { title: "Resources", links: [{ label: "Documentation", href: "/docs" }, { label: "Roadmap", href: "/roadmap" }, { label: "FAQ", href: "#faq" }, { label: "GitHub" }] },
   { title: "Community", links: [{ label: "X" }, { label: "Telegram" }] },
-  { title: "Legal", links: [{ label: "Terms" }, { label: "Privacy" }] },
+  { title: "Legal", links: [{ label: "Terms", href: "/terms" }, { label: "Privacy", href: "/privacy" }, { label: "Risks", href: "/risk" }] },
 ];
 
 export function Footer() {
@@ -297,7 +297,7 @@ export function Footer() {
       </div>
       <div className="mx-auto max-w-[1180px] px-5 sm:px-8 pb-6 flex flex-col sm:flex-row justify-between gap-2 text-[12.5px] text-white/35 border-t border-white/[0.06] pt-6">
         <span>© 2026 feeOS</span>
-        <span>The feeOS app is a demo running on simulated data.</span>
+        <span>Not financial advice. Unaudited software. Use at your own risk.</span>
       </div>
       <div aria-hidden className="select-none pointer-events-none -mb-[0.2em] text-center font-semibold tracking-[-0.07em] leading-[0.8] text-[clamp(120px,30vw,460px)] footer-wordmark">
         feeOS
