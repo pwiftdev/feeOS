@@ -167,6 +167,7 @@ export function SessionProvider({ origin, children }: { origin: string | null; c
         setConnectOpen(false);
         return true;
       } catch (error) {
+        console.error("feeOS sign-in failed", error);
         setConnectError(errorMessage(error));
         return false;
       } finally {

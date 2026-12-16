@@ -227,9 +227,15 @@ export class ApiError extends Error {
 export function errorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error && error.name === "WalletError") return error.message;
-  if (error instanceof Error && /reject|denied|cancel/i.test(error.message))
-    return "You cancelled the request in your wallet.";
-  return "Could not reach feeOS. Check your connection and try again.";
+  // Wallets often throw plain objects such as { code: 4001, message: "User rejected the request." }.
+  const raw = error as { message?: unknown; code?: unknown } | null;
+  const detail =
+    typeof error === "string" ? error : raw && typeof raw === "object" && typeof raw.message === "string" ? raw.message : "";
+  if (raw?.code === 4001 || /reject|denied|cancel|declined/i.test(detail)) return "You cancelled the request in your wallet.";
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(detail))
+    return "Could not reach feeOS. Check your connection and try again.";
+  if (detail) return detail.length > 160 ? `${detail.slice(0, 157)}…` : detail;
+  return "Something went wrong. Please try again.";
 }
 
 /** An airdrop error that names the recipient it refers to (server codes look like `code:index`). */
