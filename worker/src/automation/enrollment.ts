@@ -7,6 +7,7 @@ import { planPumpFeeSetup } from "../pump/fees.ts";
 import { inspectPumpProject, requireProjectWallet } from "../pump/project.ts";
 import { feeSetupState } from "../pump/setup-state.ts";
 import { retryStaleRpc } from "../solana/retry.ts";
+import { sameAfterWalletAdjustments } from "../solana/wallet-adjustments.ts";
 import { verifyEd25519Signature } from "../solana/signatures.ts";
 import { automationPolicy, FUNDING_LAMPORTS } from "./policy.ts";
 import { automationStore, type Deployment } from "./store.ts";
@@ -191,7 +192,7 @@ export function automationEnrollment(pool: Pool, connection: Connection, wallets
         "SELECT message, last_valid_block_height FROM feeos_automation_setup_messages WHERE mint = $1 AND step = $2",
         [mint, step],
       );
-      if (!rows[0] || Buffer.from(message).toString("base64") !== rows[0].message ||
+      if (!rows[0] || !sameAfterWalletAdjustments(Buffer.from(rows[0].message, "base64"), message) ||
         tx.signatures.length !== 1 || !tx.message.staticAccountKeys[0].equals(needAddress(owner)))
         throw new ApiError(400, "transaction_mismatch");
       const signature = bs58.encode(tx.signatures[0]);

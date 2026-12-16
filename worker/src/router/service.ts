@@ -1,3 +1,4 @@
+import { sameAfterWalletAdjustments } from "../solana/wallet-adjustments.ts";
 import { randomUUID } from "node:crypto";
 import { type Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import type { Pool } from "pg";
@@ -324,8 +325,8 @@ export function createRouterService(pool: Pool, connection: Connection) {
       } catch {
         throw new ApiError(400, "invalid_transaction");
       }
-      const message = Buffer.from(transaction.message.serialize()).toString("base64");
-      if (message !== step.message) throw new ApiError(400, "transaction_mismatch");
+      if (!sameAfterWalletAdjustments(Buffer.from(step.message, "base64"), transaction.message.serialize()))
+        throw new ApiError(400, "transaction_mismatch");
       const signatureBytes = transaction.signatures[0];
       if (!signatureBytes || signatureBytes.every((byte) => byte === 0))
         throw new ApiError(400, "transaction_unsigned");

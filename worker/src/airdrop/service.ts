@@ -9,6 +9,7 @@ import bs58 from "bs58";
 import type { Pool } from "pg";
 import { ApiError } from "../api/http.ts";
 import { verifyEd25519Signature } from "../solana/signatures.ts";
+import { sameAfterWalletAdjustments } from "../solana/wallet-adjustments.ts";
 import {
   BATCHES_PER_PROMPT,
   estimateAirdrop,
@@ -113,9 +114,10 @@ export function verifySignedBatch(
     throw new ApiError(400, "invalid_transaction");
   }
   const bytes = transaction.message.serialize();
-  // The wallet may only add its signature: the message must be byte-identical.
+  // The wallet adds its signature and may add its own guard or fee instructions; every
+  // instruction feeOS prepared must be unchanged.
   if (
-    Buffer.from(bytes).toString("base64") !== prepared.message ||
+    !sameAfterWalletAdjustments(Buffer.from(prepared.message, "base64"), bytes) ||
     transaction.signatures.length !== 1
   )
     throw new ApiError(400, "transaction_mismatch");
