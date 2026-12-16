@@ -46,7 +46,7 @@ function AutomationWorkspace() {
   const [busy, setBusy] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [submitted, setSubmitted] = useState<{ signature: string; acknowledged: boolean } | null>(null);
+  const [submitted, setSubmitted] = useState<{ signature: string; acknowledged: boolean; step: "create" | "lock" } | null>(null);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -69,6 +69,21 @@ function AutomationWorkspace() {
     });
     return () => controller.abort();
   }, [refresh]);
+
+  // A submitted step is done once the chain moves on: the next step is offered, or the redirect
+  // is visible. Until then keep checking so the page advances without a manual refresh.
+  const settleStep = status?.setup?.nextStep;
+  const redirectedNow = !!status?.setup?.redirected;
+  useEffect(() => {
+    if (!submitted) return;
+    if (settleStep !== submitted.step || redirectedNow) {
+      setSubmitted(null);
+      setConfirm(false);
+      return;
+    }
+    const timer = window.setInterval(() => void refresh().catch(() => undefined), 4_000);
+    return () => window.clearInterval(timer);
+  }, [submitted, settleStep, redirectedNow, refresh]);
 
   async function perform(task: () => Promise<void>) {
     setBusy(true);
@@ -268,7 +283,19 @@ function AutomationWorkspace() {
           {setup && (
             <div className="space-y-3 border-t border-line pt-4">
               <p className="text-sm">Fund the project wallet with {sol(setup.fundingLamports)} SOL for network costs. Finalized balance is {sol(setup.balanceLamports)} SOL.</p>
-              <p className="text-sm text-muted">Pump permanently redirects 100% of this coin’s creator fees to this wallet when you sign the lock. The payout split stays fixed after deployment.</p>
+              <ol className="space-y-2 rounded-[12px] border border-line p-3.5 text-[13px]">
+                {[
+                  { n: 1, done: nextStep !== "create", title: "Create the fee share on Pump", body: "Sets up fee sharing for your coin. Fees still go to your own wallet after this step, so nothing is redirected yet." },
+                  { n: 2, done: !!setup.redirected, title: "Redirect fees to the project wallet", body: "Pump sends 100% of this coin’s creator fees to the project wallet. This is the permanent step. The payout split stays fixed after deployment." },
+                ].map((item) => (
+                  <li key={item.n} className="flex gap-2.5">
+                    <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold", item.done ? "bg-orange text-white" : item.n === (nextStep === "lock" ? 2 : 1) ? "border-2 border-orange text-orange" : "border border-line-strong text-muted")}>
+                      {item.done ? <CheckIcon className="size-3" strokeWidth={3} /> : item.n}
+                    </span>
+                    <span><span className="font-medium">{item.title}.</span> <span className="text-muted">{item.body}</span></span>
+                  </li>
+                ))}
+              </ol>
               {(nextStep === "lock" || setup.redirected) && (
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={confirm} onChange={(event) => setConfirm(event.target.checked)} />
@@ -277,7 +304,7 @@ function AutomationWorkspace() {
               )}
               {submitted && (
                 <p className="text-sm text-muted">
-                  {submitted.acknowledged ? "Waiting for finalization. " : "Submission is unconfirmed. Check its status before continuing. "}
+                  {submitted.acknowledged ? `Waiting for the ${submitted.step === "create" ? "fee share" : "redirect"} to finalize. This page updates by itself. ` : "Submission is unconfirmed. Check its status before continuing. "}
                   <a className="text-orange underline" href={solscanTx(submitted.signature)} target="_blank" rel="noreferrer">View transaction</a>
                 </p>
               )}
@@ -292,9 +319,9 @@ function AutomationWorkspace() {
                       if (!api) return;
                       const prepared = await api.prepareAutomation(mint, nextStep, deployment.projectWallet);
                       const [wire] = await sign([prepared.unsignedTransactionBase64]);
-                      setSubmitted(await api.submitAutomation(mint, nextStep, wire));
+                      setSubmitted({ ...(await api.submitAutomation(mint, nextStep, wire)), step: nextStep });
                     })}
-                  >{nextStep === "create" ? "Set up Pump fee sharing" : "Sign permanent redirect"}</Button>
+                  >{nextStep === "create" ? "Step 1: Set up Pump fee sharing" : "Step 2: Sign permanent redirect"}</Button>
                 )}
                 {!setup.redirected && (
                   <Button
