@@ -59,7 +59,7 @@ export interface Flow {
   updatedAt: string;
 }
 
-export type StepKind = "claim" | "buyback" | "liquidity" | "usdc";
+export type StepKind = "claim" | "buyback" | "liquidity" | "usdc" | "payout" | "holders";
 export type StepStatus = "pending" | "sent" | "confirmed" | "failed" | "expired";
 export interface RunStep {
   kind: StepKind;
@@ -91,6 +91,7 @@ export interface Run {
   status: RunStatus;
   createdAt: string;
   updatedAt: string;
+  automated?: boolean;
 }
 
 export interface Automation {

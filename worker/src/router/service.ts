@@ -1,3 +1,4 @@
+import { automationRuns } from "../automation/history.ts";
 import { sameAfterWalletAdjustments } from "../solana/wallet-adjustments.ts";
 import { randomUUID } from "node:crypto";
 import { type Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
@@ -419,7 +420,10 @@ export function createRouterService(pool: Pool, connection: Connection) {
           ORDER BY created_at DESC LIMIT 100`,
         [wallet],
       );
-      return { runs: rows.map((row) => publicRun(row, false)) };
+      const automated = await automationRuns(pool, wallet);
+      const runs = [...rows.map((row) => publicRun(row, false)), ...automated]
+        .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+      return { runs };
     },
 
     async explorer() {

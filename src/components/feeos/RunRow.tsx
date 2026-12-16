@@ -32,6 +32,7 @@ export function RunRow({ run, onResume }: { run: Run; onResume?: (run: Run) => v
           <div className="min-w-0">
             <div className="text-[13.5px] font-medium">
               {run.steps[0]?.status === "confirmed" ? "Claimed" : "Claim of"} {sol(run.claimLamports)}
+              {run.automated && <span className="ml-2 align-middle"><Badge tone="neutral">Automatic</Badge></span>}
             </div>
             <div className="text-[12px] text-muted">
               {dateFmt(new Date(run.createdAt).getTime(), true)} · {confirmed}/{run.steps.length} steps confirmed

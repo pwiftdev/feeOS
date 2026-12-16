@@ -61,7 +61,7 @@ export function StepList({ run, activeIndex = -1 }: { run: Run; activeIndex?: nu
                 to {short(step.details.recipient ?? "")}, or the swap reverts.
               </div>
             )}
-            {step.kind === "buyback" && (
+            {step.kind === "buyback" && step.details.burnBaseUnits && (
               <div className="text-[12px] text-muted mt-0.5">
                 Burns exactly {(Number(step.details.burnBaseUnits) / 10 ** Number(step.details.decimals)).toLocaleString("en-US", { maximumFractionDigits: 0 })} tokens · {step.details.venue}
               </div>
